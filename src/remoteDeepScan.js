@@ -6,8 +6,7 @@
  * against the API rate limit) and runs the same engine as local scans,
  * including inside archives. Nothing is written to disk.
  *
- * Uses only fetch + Buffer, so it runs in Node.js 18+ and in the browser /
- * Android app.
+ * Uses only fetch + Buffer (Node.js 18+).
  */
 
 const { inspectContent } = require('./inspect');
