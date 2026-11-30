@@ -1,6 +1,6 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert');
-const { nextBatchSize, parseUser, BATCH_STEPS } = require('../src/userScanner');
+const { nextBatchSize, parseUser, BATCH_STEPS, scanGitHubUser } = require('../src/userScanner');
 
 describe('GitHub user scan batching', () => {
   it('steps down 10 -> 5 -> 3 -> 2 -> 1 -> stop while batches are clean', () => {
@@ -73,5 +73,34 @@ describe('Remote malware fix', () => {
   it('asks for a login when there is no token', async () => {
     const res = await fixRemoteRepo('o/r', 'main', ['a.js'], null);
     assert.strictEqual(res.status, 'no-login');
+  });
+});
+
+describe('GitHub user scan modes', () => {
+  const realFetch = global.fetch;
+  const run = async (all) => {
+    global.fetch = async (url) => {
+      const data = /\/users\/u\/repos/.test(url)
+        ? Array.from({ length: 30 }, (_, i) => ({ full_name: `u/r${i}`, default_branch: 'main', size: 1 }))
+        : { tree: [] };
+      return { ok: true, status: 200, json: async () => data };
+    };
+    try {
+      return await scanGitHubUser('u', { token: 't', all });
+    } finally {
+      global.fetch = realFetch;
+    }
+  };
+
+  it('smart mode stops after clean batches of 10, 5, 3, 2, 1', async () => {
+    const r = await run(false);
+    assert.strictEqual(r.scanned, 21);
+    assert.strictEqual(r.skipped, 9);
+  });
+
+  it('all mode scans every repo', async () => {
+    const r = await run(true);
+    assert.strictEqual(r.scanned, 30);
+    assert.strictEqual(r.skipped, 0);
   });
 });

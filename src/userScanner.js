@@ -49,9 +49,9 @@ async function listUserRepos(user, token) {
 
 /**
  * @param {string} userInput username, @username or https://github.com/username
- * @param {{ token?: string, onRepo?: (repo: string, result: object|null, error?: Error) => void, onBatch?: (size: number, start: number, total: number) => void }} [opts]
+ * @param {{ token?: string, all?: boolean, onRepo?: (repo: string, result: object|null, error?: Error) => void, onBatch?: (size: number, start: number, total: number) => void }} [opts]
  */
-async function scanGitHubUser(userInput, { token, onRepo = () => {}, onBatch = () => {} } = {}) {
+async function scanGitHubUser(userInput, { token, all = false, onRepo = () => {}, onBatch = () => {} } = {}) {
   const user = parseUser(userInput);
   if (!user) throw new Error(`Invalid GitHub username: "${userInput}"`);
   token = token || resolveGitHubToken();
@@ -79,17 +79,19 @@ async function scanGitHubUser(userInput, { token, onRepo = () => {}, onBatch = (
       }
     }
     index += batch.length;
-    if (step !== null) step = nextBatchSize(step, hit);
+    // all: every repo, in batches of 10. Otherwise 10 -> 5 -> 3 -> 2 -> 1 while clean.
+    if (step !== null) step = all ? 0 : nextBatchSize(step, hit);
   }
 
   return { user, totalRepos: repos.length, scanned: results.length, skipped: repos.length - index, results };
 }
 
-async function runUserScan(userInput, { fix = true } = {}) {
+async function runUserScan(userInput, { fix = true, all = false } = {}) {
   const token = resolveGitHubToken();
   console.log(`\n${colors.cyan}Listing GitHub repos of ${userInput} (newest first)...${colors.reset}`);
   const summary = await scanGitHubUser(userInput, {
     token,
+    all,
     onBatch: (size, start, total) =>
       console.log(`\n${colors.bold}Batch of ${size}${colors.reset} ${colors.dim}(repos ${start + 1}-${start + size} of ${total})${colors.reset}`),
     onRepo: (name, res, err) => {

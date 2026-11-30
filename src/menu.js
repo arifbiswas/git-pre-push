@@ -142,7 +142,8 @@ async function runInteractiveMenu() {
         return;
       }
       try {
-        await require('./userScanner').runUserScan(user);
+        const mode = await ask(`${colors.bold}${colors.cyan}? 1 = all repos, 2 = smart (10, then 5-3-2-1 while clean, stops early) (Enter = 2): ${colors.reset}`);
+        await require('./userScanner').runUserScan(user, { all: mode === '1' });
       } catch (err) {
         console.error(`\n${colors.red}${colors.bold}✖ Scan Failed:${colors.reset} ${err.message}\n`);
       }

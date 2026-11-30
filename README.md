@@ -177,7 +177,7 @@ Nothing is downloaded to your disk. Menu **10**.
 gitsafty scan-user <github-username>
 ```
 
-Scanning every repo of a big account is slow, so repos are scanned newest first in batches. The first batch has 10 repos. If a batch has malware, the next batch has 10 again. If a batch is clean, the next one is smaller: 5, then 3, then 2, then 1. After a clean batch of 1 the scan stops.
+Scanning every repo of a big account is slow, so repos are scanned newest first in batches. The first batch has 10 repos. If a batch has malware, the next batch has 10 again. If a batch is clean, the next one is smaller: 5, then 3, then 2, then 1. After a clean batch of 1 the scan stops. To scan every repo instead, add `--all`. The menu asks which one you want.
 
 When malware is found, GitSafty removes it on GitHub with the login of this PC (`gh auth login`, `GITHUB_TOKEN` or `GH_TOKEN`). Only confirmed malware is changed: an injected loader is cut out of the file, and a file that is only malware is deleted. Each fix is a separate commit, so the old version stays in the git history. If your login cannot push to a repo, GitSafty tells you that you have no permission and changes nothing. Suspicious items are only reported. Add `--no-fix` to only report. Set `GITHUB_TOKEN` or run `gh auth login` for higher GitHub limits. Menu **19**.
 
