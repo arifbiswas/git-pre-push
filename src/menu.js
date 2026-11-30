@@ -44,6 +44,7 @@ async function runInteractiveMenu() {
   item(8, 'Scan all git repos under a folder', 'Quick malware check, e.g. your whole disk');
   item(9, 'Clean this project', 'Move malware files in this project to quarantine');
   item(10, 'Scan a GitHub repo before cloning', 'Check a GitHub link without downloading it');
+  item(19, 'Scan all repos of a GitHub user', 'Newest first, stops early when repos are clean');
 
   section('Safe GitHub login (stay logged out)');
   item(11, 'Turn on safe GitHub login', 'Touch ID / Windows Hello / password before every push');
@@ -64,7 +65,7 @@ async function runInteractiveMenu() {
   });
 
   const choice = await new Promise((resolve) => {
-    rl.question(`${colors.bold}${colors.yellow}Enter a number (0-18): ${colors.reset}`, (ans) => {
+    rl.question(`${colors.bold}${colors.yellow}Enter a number (0-19): ${colors.reset}`, (ans) => {
       rl.close();
       resolve(ans.trim());
     });
@@ -128,6 +129,20 @@ async function runInteractiveMenu() {
           console.log(`  ${colors.dim}ℹ ${msg}${colors.reset}`);
         });
         printRemoteScanReport(result);
+      } catch (err) {
+        console.error(`\n${colors.red}${colors.bold}✖ Scan Failed:${colors.reset} ${err.message}\n`);
+      }
+      break;
+    }
+
+    case '19': {
+      const user = await ask(`\n${colors.bold}${colors.cyan}? GitHub username: ${colors.reset}`);
+      if (!user) {
+        console.log(`${colors.red}No username entered. Aborted.${colors.reset}\n`);
+        return;
+      }
+      try {
+        await require('./userScanner').runUserScan(user);
       } catch (err) {
         console.error(`\n${colors.red}${colors.bold}✖ Scan Failed:${colors.reset} ${err.message}\n`);
       }
