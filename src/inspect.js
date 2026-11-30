@@ -1,7 +1,6 @@
 /**
  * Checks one piece of content (a file on disk, inside an archive, or fetched
- * from GitHub). Pure: no file system or process access, so it also runs in
- * the browser / Android app.
+ * from GitHub). Pure: no file system or process access.
  */
 
 const { detectMalware } = require('./rules/malware');

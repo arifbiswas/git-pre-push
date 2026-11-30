@@ -8,8 +8,7 @@
  *   - hashes:   SHA-256 of known malware files
  *   - markers:  extra text patterns published by the GitSafty maintainers
  *
- * Pure: the feed is handed in with setFeed() (Node: src/signatures.js,
- * Android app: mobile-api.js), so this also runs in the browser.
+ * Pure: the feed is handed in with setFeed() (src/signatures.js).
  */
 
 let feed = null;
