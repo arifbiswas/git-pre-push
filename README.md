@@ -133,6 +133,7 @@ What do you want to do?
    8. Scan all git repos under a folder  Quick malware check, e.g. your whole disk
    9. Clean this project                 Move malware files in this project to quarantine
   10. Scan a GitHub repo before cloning  Check a GitHub link without downloading it
+  19. Scan all repos of a GitHub user    Newest first, stops early when repos are clean
 
   Safe GitHub login (stay logged out)
   11. Turn on safe GitHub login          Touch ID / Windows Hello / password before every push
@@ -235,6 +236,16 @@ gitsafty scan-remote https://github.com/owner/repo
 ```
 
 Nothing is downloaded to your disk. Menu **10**.
+
+### All repos of a GitHub user
+
+```bash
+gitsafty scan-user <github-username>
+```
+
+Scanning every repo of a big account is slow, so repos are scanned newest first in batches. The first batch has 10 repos. If a batch has malware, the next batch has 10 again. If a batch is clean, the next one is smaller: 5, then 3, then 2, then 1. After a clean batch of 1 the scan stops.
+
+When malware is found, GitSafty removes it on GitHub with the login of this PC (`gh auth login`, `GITHUB_TOKEN` or `GH_TOKEN`). Only confirmed malware is changed: an injected loader is cut out of the file, and a file that is only malware is deleted. Each fix is a separate commit, so the old version stays in the git history. If your login cannot push to a repo, GitSafty tells you that you have no permission and changes nothing. Suspicious items are only reported. Add `--no-fix` to only report. Set `GITHUB_TOKEN` or run `gh auth login` for higher GitHub limits. Menu **19**.
 
 ---
 
@@ -394,6 +405,7 @@ git config --global --remove-section credential.https://github.com
 | `gitsafty full-scan <folder or file>` | Scan everything, including zip/rar files and non-git folders (`--clean`, `--json`) |
 | `gitsafty sweep <folder>` | Quick malware check of every git repo under a folder |
 | `gitsafty scan-remote <github url>` | Scan a GitHub repo without downloading it |
+| `gitsafty scan-user <username>` | Scan a GitHub user's repos, newest first, stopping early when clean, and remove malware where you have write access (`--no-fix`: report only) |
 | `gitsafty clean` | Move malware files in this project to quarantine |
 | `gitsafty vault setup` / `status` / `test` / `remove` | Safe GitHub login |
 | `gitsafty action` | Add the check to GitHub Actions |

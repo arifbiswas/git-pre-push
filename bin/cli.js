@@ -325,6 +325,28 @@ async function main() {
       break;
     }
 
+    case 'scan-user':
+    case 'scan-github-user': {
+      banner();
+      let user = args.find((a, i) => i > 0 && !a.startsWith('-'));
+      if (!user) {
+        const readline = require('readline');
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        user = await new Promise((resolve) => rl.question(`${colors.bold}${colors.cyan}? GitHub username: ${colors.reset}`, (a) => { rl.close(); resolve(a.trim()); }));
+      }
+      if (!user) {
+        console.error(`\n${colors.red}Error: No GitHub username provided.${colors.reset}\n`);
+        process.exit(1);
+      }
+      try {
+        process.exit(await require('../src/userScanner').runUserScan(user, { fix: !args.includes('--no-fix') }));
+      } catch (err) {
+        console.error(`\n${colors.red}${colors.bold}✖ Scan Failed:${colors.reset} ${err.message}\n`);
+        process.exit(1);
+      }
+      break;
+    }
+
     case 'demo':
     case 'test-run': {
       banner();
@@ -426,6 +448,7 @@ ${colors.bold}Commands:${colors.reset}
   ${colors.green}init${colors.reset}         Protect this repo (push + checkout + pull). ${colors.green}init --global${colors.reset}: every repo on this PC
   ${colors.green}scan${colors.reset}         Scan current local repository, staged files & working tree
   ${colors.green}scan-remote${colors.reset}  Scan remote GitHub repository without downloading or cloning
+  ${colors.green}scan-user${colors.reset} <name>  Scan a GitHub user's repos, newest first (batches 10, then 5/3/2/1 while clean); fixes malware with your login (--no-fix: report only)
   ${colors.green}clean${colors.reset}        Quarantine injected malware scripts (.bat, .ps1, trojans)
   ${colors.green}action${colors.reset}       Generate GitHub Actions CI workflow for server-side guard
   ${colors.green}demo${colors.reset}         Run a simulated malicious push test in terminal
