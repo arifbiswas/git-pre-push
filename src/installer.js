@@ -41,7 +41,7 @@ gitsafty_missing() {
   echo "" >&2
   echo "⚠  GitSafty is not reachable (\$GITSAFTY_CLI is missing and no gitsafty command on PATH)." >&2
   echo "   git still runs GitSafty's hooks, so protection is OFF until you fix this:" >&2
-  echo "   Reinstall:     npm install -g @arifbiswas/git-pre-push" >&2
+  echo "   Reinstall:     npm install -g gitsafty" >&2
   case "$HOOK_DIR" in
     *.git-hooks-safty)
       echo "   Or turn off:   git config --global --unset core.hooksPath && rm -rf ~/.git-hooks-safty" >&2 ;;
@@ -62,11 +62,11 @@ function prePushBody() {
 
   # 3. Published package via bunx / npx
   if command -v bunx >/dev/null 2>&1; then
-    bunx --yes @arifbiswas/git-pre-push scan-push "$@" 2>/dev/null
+    bunx --yes gitsafty scan-push "$@" 2>/dev/null
     if [ $? -eq 0 ]; then return 0; fi
   fi
   if command -v npx >/dev/null 2>&1; then
-    npx --yes @arifbiswas/git-pre-push scan-push "$@" 2>/dev/null
+    npx --yes gitsafty scan-push "$@" 2>/dev/null
     if [ $? -eq 0 ]; then return 0; fi
   fi
 
@@ -380,7 +380,7 @@ function refreshInstalledHooks() {
  * take over hooks / shell functions that point somewhere else.
  */
 function isPermanentGlobalInstall(cli = CLI_PATH) {
-  return /\/node_modules\/@arifbiswas\/git-pre-push\/bin\/cli\.js$/.test(cli) &&
+  return require('./packageName').CLI_IN_NODE_MODULES.test(cli) &&
     !/\/_npx\//.test(cli) &&
     !/\/node_modules\/.+\/node_modules\//.test(cli) &&
     // unix prefix (nvm, Homebrew, /usr/local), Windows npm prefix (AppData/Roaming/npm),

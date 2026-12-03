@@ -51,7 +51,7 @@ describe('Doctor: broken installs', () => {
       const broken = runChecks({ cwd: sandbox }).find(c => c.id === 'hook-broken');
       assert.ok(broken, 'broken hooks detected');
       assert.ok(broken.commands.includes('git config --global --unset core.hooksPath'));
-      assert.ok(broken.commands.some(c => /npm install -g @arifbiswas\/git-pre-push/.test(c)));
+      assert.ok(broken.commands.some(c => /npm install -g gitsafty/.test(c)));
 
       broken.fix();
       assert.ok(!runChecks({ cwd: sandbox }).some(c => c.level === 'error'), 'fixed');

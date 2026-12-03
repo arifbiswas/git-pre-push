@@ -30,70 +30,168 @@ function parseUser(input) {
   return /^[A-Za-z0-9-]{1,39}$/.test(clean) ? clean : null;
 }
 
-async function listUserRepos(user, token) {
-  const repos = [];
+async function ghGet(url, token) {
+  const res = await fetch(`https://api.github.com${url}`, {
+    headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+  });
+  if (res.status === 403 || res.status === 429) throw new Error('GitHub limit reached (60 requests per hour without a token). Set GITHUB_TOKEN or run "gh auth login".');
+  return res;
+}
+
+async function listPages(url, token) {
+  const out = [];
+  const sep = url.includes('?') ? '&' : '?';
   for (let page = 1; page <= 10; page++) {
-    const res = await fetch(`https://api.github.com/users/${user}/repos?per_page=100&sort=pushed&page=${page}`, {
-      headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }
-    });
-    if (res.status === 404) throw new Error(`GitHub user "${user}" not found.`);
-    if (res.status === 403 || res.status === 429) throw new Error('GitHub limit reached (60 requests per hour without a token). Set GITHUB_TOKEN or run "gh auth login".');
+    const res = await ghGet(`${url}${sep}per_page=100&page=${page}`, token);
+    if (res.status === 404) return null;
     if (!res.ok) throw new Error(`GitHub error ${res.status}`);
     const data = await res.json();
-    repos.push(...data);
+    out.push(...data);
     if (data.length < 100) break;
   }
-  // The API sorts by pushed time already; keep that order and skip empty repos.
-  return repos.filter(r => r.size > 0 && !r.disabled);
+  return out;
 }
 
 /**
- * @param {string} userInput username, @username or https://github.com/username
- * @param {{ token?: string, all?: boolean, onRepo?: (repo: string, result: object|null, error?: Error) => void, onBatch?: (size: number, start: number, total: number) => void }} [opts]
+ * Every repo of a user or organization that this login can see, PRIVATE ones included:
+ *   your own account      -> /user/repos (owner, all visibilities)
+ *   an organization       -> /orgs/<org>/repos?type=all (private ones if you are a member)
+ *   another user          -> public repos + private ones you collaborate on
+ * Without a token GitHub only shows public repos.
+ * @returns {Promise<{ repos: object[], privateCount: number, canSeePrivate: boolean }>}
  */
-async function scanGitHubUser(userInput, { token, all = false, onRepo = () => {}, onBatch = () => {} } = {}) {
+async function listUserRepos(user, token) {
+  let repos = null;
+  let canSeePrivate = false;
+
+  if (token) {
+    const me = await ghGet('/user', token);
+    const login = me.ok ? (await me.json()).login : null;
+    if (login && login.toLowerCase() === user.toLowerCase()) {
+      repos = await listPages('/user/repos?affiliation=owner&visibility=all&sort=pushed', token);
+      canSeePrivate = true;
+    }
+  }
+
+  if (!repos) {
+    const info = await ghGet(`/users/${user}`, token);
+    if (info.status === 404) throw new Error(`GitHub user "${user}" not found.`);
+    if (!info.ok) throw new Error(`GitHub error ${info.status}`);
+    const isOrg = (await info.json()).type === 'Organization';
+    if (isOrg) {
+      repos = await listPages(`/orgs/${user}/repos?type=all&sort=pushed`, token);
+      canSeePrivate = !!token;
+    } else {
+      repos = await listPages(`/users/${user}/repos?type=owner&sort=pushed`, token) || [];
+      if (token) {
+        // Private repos of this user that you were invited to.
+        const shared = await listPages('/user/repos?affiliation=collaborator,organization_member&visibility=private', token) || [];
+        repos.push(...shared.filter(r => r.owner && r.owner.login.toLowerCase() === user.toLowerCase()));
+      }
+    }
+  }
+
+  const seen = new Set();
+  const list = (repos || [])
+    .filter(r => !seen.has(r.full_name) && seen.add(r.full_name))
+    .filter(r => r.size > 0 && !r.disabled)
+    .sort((a, b) => new Date(b.pushed_at || 0) - new Date(a.pushed_at || 0)); // newest first
+  return { repos: list, privateCount: list.filter(r => r.private).length, canSeePrivate };
+}
+
+/** Runs fn over items, at most `limit` at a time. Stops starting new ones once stop() is true. */
+async function pool(items, limit, fn, stop = () => false) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length && !stop()) {
+      const i = next++;
+      await fn(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+const CONCURRENCY = 4;
+
+/**
+ * @param {string} userInput username, @username or https://github.com/username
+ * @param {{ token?: string, all?: boolean, concurrency?: number,
+ *   onRepo?: (repo: string, result: object|null, error?: Error) => void,
+ *   onBatch?: (size: number, start: number, total: number) => void }} [opts]
+ *   all: every repo at once (4 in parallel), private ones included when there is a login.
+ *   Otherwise smart batches 10 -> 5 -> 3 -> 2 -> 1 while clean (each batch in parallel).
+ */
+async function scanGitHubUser(userInput, { token, all = false, concurrency = CONCURRENCY, onRepo = () => {}, onBatch = () => {} } = {}) {
   const user = parseUser(userInput);
   if (!user) throw new Error(`Invalid GitHub username: "${userInput}"`);
   token = token || resolveGitHubToken();
 
-  const repos = await listUserRepos(user, token);
+  const listed = await listUserRepos(user, token);
+  const repos = listed.repos;
   const results = [];
-  let index = 0;
-  let step = 0;
+  let limitHit = false;
 
-  while (step !== null && index < repos.length) {
-    const batch = repos.slice(index, index + BATCH_STEPS[step]);
-    onBatch(batch.length, index, repos.length);
+  const scanBatch = async (batch) => {
+    const slots = new Array(batch.length);
     let hit = false;
-    for (const r of batch) {
+    await pool(batch, concurrency, async (r, i) => {
       try {
         const res = await scanGitHubRepo(`${r.full_name}/tree/${r.default_branch}`, { token });
         const infected = res.findings.some(isHit);
         hit = hit || infected;
-        results.push({ ...res, repo: r.full_name, infected });
+        slots[i] = { ...res, repo: r.full_name, private: !!r.private, infected };
         onRepo(r.full_name, res);
       } catch (err) {
-        results.push({ repo: r.full_name, error: err.message, findings: [] });
+        slots[i] = { repo: r.full_name, private: !!r.private, error: err.message, findings: [] };
         onRepo(r.full_name, null, err);
-        if (/limit/i.test(err.message)) { step = null; break; }
+        if (/limit/i.test(err.message)) limitHit = true;
       }
+    }, () => limitHit);
+    results.push(...slots.filter(Boolean));
+    return hit;
+  };
+
+  let index = 0;
+  if (all) {
+    onBatch(repos.length, 0, repos.length);
+    await scanBatch(repos);
+    index = repos.length;
+  } else {
+    let step = 0;
+    while (!limitHit && index < repos.length) {
+      const batch = repos.slice(index, index + BATCH_STEPS[step]);
+      onBatch(batch.length, index, repos.length);
+      const hit = await scanBatch(batch);
+      index += batch.length;
+      step = nextBatchSize(step, hit);
+      if (step === null) break;
     }
-    index += batch.length;
-    // all: every repo, in batches of 10. Otherwise 10 -> 5 -> 3 -> 2 -> 1 while clean.
-    if (step !== null) step = all ? 0 : nextBatchSize(step, hit);
   }
 
-  return { user, totalRepos: repos.length, scanned: results.length, skipped: repos.length - index, results };
+  return {
+    user,
+    totalRepos: repos.length,
+    privateRepos: repos.filter(r => r.private).length,
+    canSeePrivate: listed.canSeePrivate,
+    hasToken: !!token,
+    scanned: results.length,
+    skipped: limitHit ? repos.length - results.length : repos.length - index,
+    limitHit,
+    results
+  };
 }
 
 async function runUserScan(userInput, { fix = true, all = false } = {}) {
-  const token = resolveGitHubToken();
-  console.log(`\n${colors.cyan}Listing GitHub repos of ${userInput} (newest first)...${colors.reset}`);
+  // Private repos need a login: the one on this PC is used as is; otherwise a token is
+  // asked for once (saved encrypted). Skipped -> public repos only.
+  const { token } = await require('./scanToken').getScanToken();
+  console.log(`\n${colors.cyan}Listing GitHub repos of ${userInput}${token ? ', private ones included' : ' (public only, no GitHub login)'}...${colors.reset}`);
   const summary = await scanGitHubUser(userInput, {
     token,
     all,
-    onBatch: (size, start, total) =>
-      console.log(`\n${colors.bold}Batch of ${size}${colors.reset} ${colors.dim}(repos ${start + 1}-${start + size} of ${total})${colors.reset}`),
+    onBatch: (size, start, total) => console.log(all
+      ? `\n${colors.bold}Scanning all ${total} repos at once${colors.reset} ${colors.dim}(${CONCURRENCY} in parallel)${colors.reset}`
+      : `\n${colors.bold}Batch of ${size}${colors.reset} ${colors.dim}(repos ${start + 1}-${start + size} of ${total})${colors.reset}`),
     onRepo: (name, res, err) => {
       if (err) return console.log(`  ${colors.yellow}? ${name}${colors.reset} ${colors.dim}${err.message}${colors.reset}`);
       const bad = res.findings.filter(isHit);
@@ -104,8 +202,14 @@ async function runUserScan(userInput, { fix = true, all = false } = {}) {
   });
 
   const infected = summary.results.filter(r => r.infected);
-  console.log(`\n${colors.bold}Scanned ${summary.scanned} of ${summary.totalRepos} repos of ${summary.user}.${colors.reset}`);
-  if (summary.skipped) console.log(`${colors.dim}Stopped early: the last batches were clean, ${summary.skipped} older repo(s) not scanned.${colors.reset}`);
+  console.log(`\n${colors.bold}Scanned ${summary.scanned} of ${summary.totalRepos} repos of ${summary.user}${colors.reset} ${colors.dim}(${summary.privateRepos} private)${colors.reset}`);
+  if (!summary.hasToken) {
+    console.log(`${colors.yellow}⚠ Private repos were not scanned: no GitHub login on this PC.${colors.reset} ${colors.dim}Run "gh auth login" (or set GITHUB_TOKEN) and scan again.${colors.reset}`);
+  } else if (!summary.canSeePrivate) {
+    console.log(`${colors.dim}Private repos of another account are only scanned when you were invited to them.${colors.reset}`);
+  }
+  if (summary.limitHit) console.log(`${colors.yellow}⚠ GitHub limit reached: ${summary.skipped} repo(s) not scanned. Try again in an hour.${colors.reset}`);
+  else if (summary.skipped) console.log(`${colors.dim}Stopped early: the last batches were clean, ${summary.skipped} older repo(s) not scanned. Scan everything: --all${colors.reset}`);
   if (!infected.length) {
     console.log(`${colors.green}${colors.bold}✔ No malware found.${colors.reset}\n`);
     return 0;
@@ -162,4 +266,4 @@ async function fixInfected(infected, token) {
   return allFixed;
 }
 
-module.exports = { scanGitHubUser, runUserScan, nextBatchSize, parseUser, BATCH_STEPS };
+module.exports = { scanGitHubUser, runUserScan, listUserRepos, nextBatchSize, parseUser, BATCH_STEPS };

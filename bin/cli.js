@@ -40,16 +40,29 @@ function enablePullScan() {
 }
 
 async function main() {
+  // Scan records (reports, malware backups, temp folders) are kept for 1 hour only.
+  if (command !== 'cleanup' && command !== 'credential') {
+    try {
+      const retention = require('../src/retention');
+      retention.cleanupOldRecords();
+      // This run wrote a report or a backup? Remove it in 1 hour (also when the command calls process.exit).
+      const started = Date.now();
+      process.on('exit', () => {
+        if (retention.newRecordsSince(started)) retention.scheduleCleanup();
+      });
+    } catch (_) {}
+  }
+
   // Learned malware patterns: use the installed signed feed in every scan, and
   // fetch a newer one in the background (never blocks git).
   try {
     const signatures = require('../src/signatures');
     signatures.register();
-    if (command !== 'signatures' && command !== 'credential') signatures.updateInBackground(__filename);
+    if (command !== 'signatures' && command !== 'credential' && command !== 'cleanup') signatures.updateInBackground(__filename);
   } catch (_) {}
 
   // Check for updates non-blocking on interactive commands
-  const hookCommands = ['scan-push', 'scan-checkout', 'scan-merge', 'scan-rewrite', 'scan-pull', 'credential'];
+  const hookCommands = ['scan-push', 'scan-checkout', 'scan-merge', 'scan-rewrite', 'scan-pull', 'credential', 'cleanup'];
   // Keep the global hooks and the pull-scan shell function in step with this
   // version. npm 11+ blocks postinstall scripts, so updates can't do it.
   if (command !== 'credential' && process.env.GITSAFTY_NO_SELF_REFRESH !== '1') {
@@ -86,6 +99,11 @@ async function main() {
     } catch (_) {}
   }
 
+  // Installed under the old npm name? Move to `gitsafty` (asks first).
+  if (!hookCommands.includes(command)) {
+    try { await require('../src/updateNotifier').migrateFromLegacy(); } catch (_) {}
+  }
+
   // `gitsafty update` does its own check below.
   if (!hookCommands.includes(command) && !['update', 'upgrade', 'version', '--version', '-v', 'signatures', 'signature', 'update-signatures'].includes(command)) {
     // Opening the menu always asks the registry, so a fresh release is never missed.
@@ -93,6 +111,38 @@ async function main() {
   }
 
   switch (command) {
+    case 'token': {
+      // GitHub token used to scan private repos (saved encrypted).
+      banner();
+      const st = require('../src/scanToken');
+      const sub = (args[1] || 'status').toLowerCase();
+      if (sub === 'remove' || sub === 'delete') {
+        console.log(st.removeScanToken() ? `\n${colors.green}✔ Saved GitHub token removed.${colors.reset}\n` : `\n${colors.dim}No saved token.${colors.reset}\n`);
+      } else if (sub === 'set' || sub === 'add') {
+        st.removeScanToken();
+        const { token } = await st.getScanToken({ interactive: true });
+        if (!token) process.exitCode = 1;
+      } else {
+        const s = st.scanTokenStatus();
+        const login = require('../src/remoteScanner').resolveGitHubToken();
+        console.log(`\n  GitHub login on this PC (gh / GITHUB_TOKEN): ${login ? `${colors.green}yes${colors.reset}` : `${colors.dim}no${colors.reset}`}`);
+        console.log(`  Saved GitSafty token: ${s.saved ? `${colors.green}${s.username} (${s.protection}${s.expiresAt ? `, expires ${s.expiresAt}` : ''})${colors.reset}` : `${colors.dim}none${colors.reset}`}`);
+        console.log(`  ${colors.dim}Add one: gitsafty token set · Remove: gitsafty token remove${colors.reset}\n`);
+      }
+      break;
+    }
+
+    case 'cleanup': {
+      // Internal: started in the background after a scan (--wait <seconds>).
+      const retention = require('../src/retention');
+      const i = args.indexOf('--wait');
+      const wait = i > 0 ? Math.min(Number(args[i + 1]) || 0, 24 * 3600) : 0;
+      if (wait) await new Promise(r => setTimeout(r, wait * 1000));
+      const removed = retention.cleanupOldRecords();
+      if (!wait) console.log(`${colors.green}✔ Removed ${removed.length} scan record(s) older than 1 hour.${colors.reset}`);
+      break;
+    }
+
     case 'signatures':
     case 'signature':
     case 'update-signatures': {
@@ -308,7 +358,7 @@ async function main() {
 
       console.log(`\n${colors.cyan}Starting Zero-Clone In-Memory Security Audit...${colors.reset}`);
       try {
-        const result = await scanRemoteRepositoryZeroClone(repoUrl, null, (msg) => {
+        const result = await scanRemoteRepositoryZeroClone(repoUrl, (await require('../src/scanToken').getScanToken({ ask: false })).token, (msg) => {
           console.log(`  ${colors.dim}ℹ ${msg}${colors.reset}`);
         });
 
@@ -442,13 +492,13 @@ async function main() {
       banner();
       console.log(`
 ${colors.bold}Usage:${colors.reset}
-  npx @arifbiswas/git-pre-push <command>
+  gitsafty <command>   (or: npx gitsafty <command>)
 
 ${colors.bold}Commands:${colors.reset}
   ${colors.green}init${colors.reset}         Protect this repo (push + checkout + pull). ${colors.green}init --global${colors.reset}: every repo on this PC
   ${colors.green}scan${colors.reset}         Scan current local repository, staged files & working tree
   ${colors.green}scan-remote${colors.reset}  Scan remote GitHub repository without downloading or cloning
-  ${colors.green}scan-user${colors.reset} <name>  Scan a GitHub user's repos, newest first (batches 10, then 5/3/2/1 while clean; --all: every repo); fixes malware with your login (--no-fix: report only)
+  ${colors.green}scan-user${colors.reset} <name>  Scan a GitHub user's repos, newest first (batches 10, then 5/3/2/1 while clean; --all: every repo at once; private repos included when logged in); fixes malware with your login (--no-fix: report only)
   ${colors.green}clean${colors.reset}        Quarantine injected malware scripts (.bat, .ps1, trojans)
   ${colors.green}action${colors.reset}       Generate GitHub Actions CI workflow for server-side guard
   ${colors.green}demo${colors.reset}         Run a simulated malicious push test in terminal
@@ -465,12 +515,13 @@ ${colors.bold}Commands:${colors.reset}
   ${colors.green}full-scan${colors.reset} <folder>  Full Scan: EVERYTHING in a folder, also non-git projects and inside zip/jar/apk/tar/gz/7z/rar (--clean removes)
                (malware, git backdoors, IDE auto-run, secrets) [--clean] [--deep] [--json]
   ${colors.green}pull-scan${colors.reset} [on]  Every git pull is scanned, also "Already up to date" (always on; "on" repairs it)
+  ${colors.green}token${colors.reset} [set|remove]  GitHub token for scanning PRIVATE repos (saved encrypted: Touch ID / Windows Hello / passphrase)
   ${colors.green}doctor${colors.reset}       Find broken/outdated installs and show the exact fix (--fix applies it)
   ${colors.green}update${colors.reset}       Check npm for a new version and install it
   ${colors.green}uninstall${colors.reset}    Remove hooks from this repo (outside a repo, or with --global: remove global hooks)
 
 ${colors.bold}How it works:${colors.reset}
-  1. Install it globally: ${colors.cyan}npm install -g @arifbiswas/git-pre-push${colors.reset} (every repo on this PC is protected automatically).
+  1. Install it globally: ${colors.cyan}npm install -g gitsafty${colors.reset} (every repo on this PC is protected automatically).
   2. Whenever you run ${colors.cyan}git push${colors.reset}, GitSafty automatically intercepts and scans:
      - Outgoing modified files for blacklisted & trojan scripts (temp_auto_push.bat, .vbs, .ps1, .exe, etc.)
      - Outgoing diff content for obfuscated payloads (base64 eval, powershell cradles, curl | bash, lolbins)

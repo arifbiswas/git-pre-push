@@ -347,8 +347,8 @@ function runFullScan(target, { clean = false, json = false } = {}) {
     console.log(`  ${removed.length ? colors.green : colors.dim}Removed           : ${removed.length}${colors.reset}`);
     console.log(`  ${review.length ? colors.yellow : colors.green}To review         : ${review.length}${colors.reset}`);
     console.log(`  ${colors.dim}Skipped           : ${result.skippedDirs} dependency folder(s) (node_modules, vendor …)${result.tooLarge.length ? `, ${result.tooLarge.length} file(s) too large` : ''}${result.cloudOnly ? `, ${result.cloudOnly} cloud-only file(s) not downloaded` : ''}${colors.reset}`);
-    if (clean_ && clean_.quarantineDir) console.log(`  ${colors.dim}Backups           : ${clean_.quarantineDir}${colors.reset}`);
-    console.log(`\n  ${colors.dim}Full report: ${reportPath}${colors.reset}`);
+    if (clean_ && clean_.quarantineDir) console.log(`  ${colors.dim}Backups           : ${clean_.quarantineDir} (kept 1 hour)${colors.reset}`);
+    console.log(`\n  ${colors.dim}Full report: ${reportPath} (deleted after 1 hour)${colors.reset}`);
     const left = confirmed.filter(f => !f.action.removed);
     if (left.length && !clean) {
       console.log(`\n  ${colors.bold}Remove the confirmed malware:${colors.reset} ${colors.cyan}gitsafty full-scan "${abs}" --clean${colors.reset}`);

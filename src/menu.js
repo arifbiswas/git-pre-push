@@ -24,7 +24,7 @@ function ask(question) {
 async function userScanMode() {
   const mode = await select('How many repos?', [
     { value: 'smart', label: 'Smart', hint: '10 newest, then 5-3-2-1 while clean, stops early' },
-    { value: 'all', label: 'All repos', hint: 'Every repository of this user' }
+    { value: 'all', label: 'All repos', hint: 'Every repository at once, public and private' }
   ]);
   return mode;
 }
@@ -101,7 +101,7 @@ async function runInteractiveMenu() {
 
       console.log(`\n${colors.cyan}Starting Zero-Clone In-Memory Security Audit...${colors.reset}`);
       try {
-        const result = await scanRemoteRepositoryZeroClone(repoUrl, null, (msg) => {
+        const result = await scanRemoteRepositoryZeroClone(repoUrl, (await require('./scanToken').getScanToken({ ask: false })).token, (msg) => {
           console.log(`  ${colors.dim}ℹ ${msg}${colors.reset}`);
         });
         printRemoteScanReport(result);
@@ -137,7 +137,7 @@ async function runInteractiveMenu() {
         for (const q of cleanResult.quarantined) {
           console.log(`   ${colors.red}✖ ${q}${colors.reset}`);
         }
-        console.log(`\n${colors.green}${colors.bold}✔ Cleaned from staging area and moved to quarantine folder (.git/git-safty-quarantine/).${colors.reset}\n`);
+        console.log(`\n${colors.green}${colors.bold}✔ Cleaned from staging area and moved to quarantine folder (.git/git-safty-quarantine/, kept 1 hour).${colors.reset}\n`);
       } else {
         console.log(`\n${colors.green}${colors.bold}✔ No known malware scripts found in project files.${colors.reset}\n`);
       }

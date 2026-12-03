@@ -1,8 +1,8 @@
-# GitSafty (`@arifbiswas/git-pre-push`)
+# GitSafty (`gitsafty`)
 
 Protects your code and your GitHub account from malware, without changing how you work.
 
-[![npm version](https://img.shields.io/npm/v/@arifbiswas/git-pre-push.svg?style=flat-square)](https://www.npmjs.com/package/@arifbiswas/git-pre-push)
+[![npm version](https://img.shields.io/npm/v/gitsafty.svg?style=flat-square)](https://www.npmjs.com/package/gitsafty)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg?style=flat-square)](#)
 
@@ -25,10 +25,13 @@ Protects your code and your GitHub account from malware, without changing how yo
 You need [Node.js](https://nodejs.org) 18 or newer and git.
 
 ```bash
-npm install -g @arifbiswas/git-pre-push
+npm install -g gitsafty
 ```
 
 That's it. Every git project on this computer is now protected, no `init` needed. (If your npm skips install scripts, the first `gitsafty` command you run sets it up.)
+
+> **Coming from `@arifbiswas/git-pre-push`?** That was GitSafty's old npm name. Your installed copy offers to switch by itself, or run:
+> `npm uninstall -g @arifbiswas/git-pre-push && npm install -g gitsafty`
 
 - Use `-g`. Without it GitSafty only lands inside one project and the `gitsafty` command does not exist. If you forget, GitSafty asks to install itself globally the first time it runs.
 - **Windows: `'gitsafty' is not recognized`?** Open a new terminal. Still not found? Add the folder shown by `npm config get prefix` to your `Path`.
@@ -108,7 +111,7 @@ It is **always on** and can't be turned off: every clone, pull and push is check
 gitsafty scan
 ```
 
-Checks the whole project and removes confirmed malware. Add `--no-clean` to only report. Menu **5**.
+Checks the whole project and removes confirmed malware. Add `--no-clean` to only report.
 
 ### All projects in a folder
 
@@ -120,7 +123,7 @@ gitsafty scan-projects ~/projects
 gitsafty scan-projects ~/projects --clean
 ```
 
-For a folder with many projects. For each project it reports malware, hidden backdoors (things that run code when you open the project or use git), and passwords or API keys written in the code. At the end you get a table per project: what was found, what was removed, and what you still need to look at, with the command to fix it. Only `--clean` removes anything. Menu **6**.
+For a folder with many projects. For each project it reports malware, hidden backdoors (things that run code when you open the project or use git), and passwords or API keys written in the code. At the end you get a table per project: what was found, what was removed, and what you still need to look at, with the command to fix it. Only `--clean` removes anything.
 
 - `--deep` also checks `node_modules` and ignored files.
 - `--json` gives machine-readable output.
@@ -135,7 +138,7 @@ gitsafty full-scan ~/Downloads
 gitsafty full-scan ~/Downloads --clean
 ```
 
-Checks every file, also folders that are not git projects, and the files **inside** zip, rar, 7z, tar.gz, jar, apk and similar archives, without unpacking them. Use it for downloads, old backups or a project someone sent you as a zip. `node_modules`, `vendor` and other downloaded packages are skipped. With `--clean`, an infected archive is moved to quarantine. Menu **7**.
+Checks every file, also folders that are not git projects, and the files **inside** zip, rar, 7z, tar.gz, jar, apk and similar archives, without unpacking them. Use it for downloads, old backups or a project someone sent you as a zip. `node_modules`, `vendor` and other downloaded packages are skipped. With `--clean`, an infected archive is moved to quarantine. 
 
 ### All git repos on your disk
 
@@ -143,7 +146,7 @@ Checks every file, also folders that are not git projects, and the files **insid
 gitsafty sweep ~
 ```
 
-A fast malware check of every git repository under a folder. Menu **8**.
+A fast malware check of every git repository under a folder.
 
 ### A GitHub repo before you clone it
 
@@ -151,7 +154,7 @@ A fast malware check of every git repository under a folder. Menu **8**.
 gitsafty scan-remote https://github.com/owner/repo
 ```
 
-Nothing is downloaded to your disk. Menu **10**.
+Nothing is downloaded to your disk.
 
 ### All repos of a GitHub user
 
@@ -159,9 +162,17 @@ Nothing is downloaded to your disk. Menu **10**.
 gitsafty scan-user <github-username>
 ```
 
-Scanning every repo of a big account is slow, so repos are scanned newest first in batches. The first batch has 10 repos. If a batch has malware, the next batch has 10 again. If a batch is clean, the next one is smaller: 5, then 3, then 2, then 1. After a clean batch of 1 the scan stops. To scan every repo instead, add `--all`. The menu asks which one you want.
+Scanning every repo of a big account is slow, so repos are scanned newest first in batches. The first batch has 10 repos. If a batch has malware, the next batch has 10 again. If a batch is clean, the next one is smaller: 5, then 3, then 2, then 1. After a clean batch of 1 the scan stops. To scan every repo at once instead, add `--all` (it never stops early). Repos are scanned 4 at a time. Private repos are always included when there is a GitHub login (see below). The menu asks which one you want (Smart or All repos).
 
-When malware is found, GitSafty removes it on GitHub with the login of this PC (`gh auth login`, `GITHUB_TOKEN` or `GH_TOKEN`). Only confirmed malware is changed: an injected loader is cut out of the file, and a file that is only malware is deleted. Each fix is a separate commit, so the old version stays in the git history. If your login cannot push to a repo, GitSafty tells you that you have no permission and changes nothing. Suspicious items are only reported. Add `--no-fix` to only report. Set `GITHUB_TOKEN` or run `gh auth login` for higher GitHub limits. Menu **19**.
+When malware is found, GitSafty removes it on GitHub with the login of this PC (`gh auth login`, `GITHUB_TOKEN` or `GH_TOKEN`). Only confirmed malware is changed: an injected loader is cut out of the file, and a file that is only malware is deleted. Each fix is a separate commit, so the old version stays in the git history. If your login cannot push to a repo, GitSafty tells you that you have no permission and changes nothing. Suspicious items are only reported. Add `--no-fix` to only report. Set `GITHUB_TOKEN` or run `gh auth login` for higher GitHub limits.
+
+**Private repos are scanned too.** For your own account GitSafty lists every repo, private ones included. For an organization it lists every repo your login can see. For another person it lists their public repos plus the private ones you were invited to. This needs a GitHub login, and GitSafty takes the first one it finds:
+
+1. `gh auth login`, `GITHUB_TOKEN` or `GH_TOKEN`
+2. Your Safe GitHub login vault (unlocked once for the scan)
+3. A token GitSafty saved earlier
+
+If there is none, GitSafty asks for a token once ([create one](https://github.com/settings/personal-access-tokens/new): All repositories, Contents read and write, Metadata read). It is saved **only encrypted**, locked to Touch ID / Windows Hello, or to a passphrase when those aren't available. Check it with `gitsafty token`, replace it with `gitsafty token set`, delete it with `gitsafty token remove`.
 
 ---
 
@@ -257,7 +268,7 @@ Someone can skip local checks with `git push --no-verify`. Add the same check to
 gitsafty action
 ```
 
-This adds `.github/workflows/git-safty.yml`. Commit and push it. Menu **17**.
+This adds `.github/workflows/git-safty.yml`. Commit and push it.
 
 ---
 
@@ -266,7 +277,7 @@ This adds `.github/workflows/git-safty.yml`. Commit and push it. Menu **17**.
 When you open `gitsafty` it tells you if a new version is out and asks `Install now? (Y/n)`. Or update yourself:
 
 ```bash
-npm install -g @arifbiswas/git-pre-push
+npm install -g gitsafty
 ```
 
 npm 11 may print `install scripts not yet covered by allowScripts`. The update still worked. GitSafty finishes its setup by itself the next time it runs.
@@ -279,7 +290,7 @@ npm 11 may print `install scripts not yet covered by allowScripts`. The update s
 gitsafty doctor
 ```
 
-It finds what is wrong and shows the exact fix. `gitsafty doctor --fix` applies the safe fixes. Menu **15**.
+It finds what is wrong and shows the exact fix. `gitsafty doctor --fix` applies the safe fixes.
 
 | Problem | Fix |
 |---|---|
@@ -321,6 +332,7 @@ git config --global --remove-section credential.https://github.com
 | `gitsafty full-scan <folder or file>` | Scan everything, including zip/rar files and non-git folders (`--clean`, `--json`) |
 | `gitsafty sweep <folder>` | Quick malware check of every git repo under a folder |
 | `gitsafty scan-remote <github url>` | Scan a GitHub repo without downloading it |
+| `gitsafty token` / `set` / `remove` | GitHub token for scanning private repos (saved encrypted) |
 | `gitsafty scan-user <username>` | Scan a GitHub user's repos, newest first, stopping early when clean, and remove malware where you have write access (`--no-fix`: report only) |
 | `gitsafty clean` | Move malware files in this project to quarantine |
 | `gitsafty vault setup` / `status` / `test` / `remove` | Safe GitHub login |
@@ -330,7 +342,7 @@ git config --global --remove-section credential.https://github.com
 | `gitsafty signatures` | Show the learned malware signatures |
 | `gitsafty signatures update` | Download the newest signatures now |
 
-Using `npx` instead of a global install? Put `npx @arifbiswas/git-pre-push` in place of `gitsafty`.
+Using `npx` instead of a global install? Put `npx gitsafty` in place of `gitsafty`.
 
 ---
 
@@ -354,7 +366,7 @@ Nothing to set up. To change a project's behaviour, add `.gitsafetyrc.json` to t
 | `envGuard` | `false` = don't take `.env` files out of pushes. |
 | `envGuardAutoPush` | `false` = take the `.env` out, but let you run `git push` again yourself. |
 
-Backups of removed files are kept in `.git/gitsafty-quarantine/` inside the project, or in `~/.gitsafty/quarantine/` for full scans. Reports are saved in `~/.gitsafty/reports/`.
+Backups of removed files go to `.git/gitsafty-quarantine/` inside the project, or to `~/.gitsafty/quarantine/` for full scans. Reports go to `~/.gitsafty/reports/`. **All of these are deleted automatically after 1 hour**, together with any temp folders a scan left behind, so restore a backup within that hour if you need it.
 
 ---
 

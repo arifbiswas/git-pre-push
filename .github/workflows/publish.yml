@@ -95,3 +95,19 @@ jobs:
         run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # GitSafty moved from @arifbiswas/git-pre-push to gitsafty. Publish this
+      # version once more under the old name (its update check then offers the
+      # switch), and deprecate the old name. Runs once: skipped when deprecated.
+      - name: Final release of the old package name
+        run: |
+          if [ -n "$(npm view @arifbiswas/git-pre-push deprecated 2>/dev/null)" ]; then
+            echo "old package already deprecated, skipping"
+            exit 0
+          fi
+          npm pkg set name=@arifbiswas/git-pre-push
+          npm publish --access public
+          npm deprecate @arifbiswas/git-pre-push "GitSafty is now 'gitsafty': npm uninstall -g @arifbiswas/git-pre-push && npm install -g gitsafty"
+          git checkout -- package.json
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -25,7 +25,7 @@ function main() {
   if (!isGlobalInstall) {
     // npm can't make a package install globally on its own; say it clearly.
     console.log('[git-safty] Installed in this project only. To protect every repo on this PC and get the `gitsafty` command:');
-    console.log('[git-safty]   npm install -g @arifbiswas/git-pre-push');
+    console.log('[git-safty]   npm install -g gitsafty');
   }
 
   // When installed as a dependency, process.env.INIT_CWD points to the parent project
