@@ -85,7 +85,8 @@ async function fixRemoteRepo(repo, branch, files, token) {
     }
   }
   // Scripts a removed malicious IDE task launched (and what they launch): delete them too.
-  const done = new Set(out.map(o => o.file));
+  // A launched file that was only cleaned above is still deleted: what is left is a decoy.
+  const done = new Set(out.filter(o => o.action !== 'repaired').map(o => o.file));
   const shas = new Map();
   const related = await relatedMalwareFiles(confirmedAll, async (p) => {
     try {
@@ -100,6 +101,8 @@ async function fixRemoteRepo(repo, branch, files, token) {
     if (done.has(p) || !shas.has(p)) continue;
     try {
       await gh('DELETE', contentsPath(repo, p), token, { message: `security: delete malware file ${p}`, sha: shas.get(p), branch });
+      const prev = out.findIndex(o => o.file === p);
+      if (prev >= 0) out.splice(prev, 1);
       out.push({ file: p, action: 'deleted' });
     } catch (err) {
       out.push({ file: p, action: 'failed', error: err.message });
