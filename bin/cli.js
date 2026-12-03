@@ -23,23 +23,19 @@ const args = process.argv.slice(2);
 const command = args[0] ? args[0].toLowerCase() : 'menu';
 const isGlobalFlag = args.includes('--global') || args.includes('-g');
 
-/** After a global install: pull scan is on by default (also "Already up to date" pulls). */
+/** After a global install: every pull is scanned (also "Already up to date" pulls). Always on. */
 function enablePullScan() {
   const shell = require('../src/shellIntegration');
   if (shell.shellIntegrationStatus().installed.length) {
     shell.installShellIntegration(); // refresh with this version's paths
-    console.log(`${colors.green}✔ Every git pull is scanned${colors.reset} ${colors.dim}(also "Already up to date"). Turn off: gitsafty pull-scan off${colors.reset}\n`);
-    return;
-  }
-  if (shell.isOptedOut()) {
-    console.log(`${colors.dim}Pull scan for "Already up to date" pulls is off (you turned it off). Turn on: gitsafty pull-scan on${colors.reset}\n`);
+    console.log(`${colors.green}✔ Every git pull is scanned${colors.reset} ${colors.dim}(also "Already up to date").${colors.reset}\n`);
     return;
   }
   const files = shell.enableByDefault();
   if (files.length) {
     console.log(`${colors.green}✔ Every git pull is scanned${colors.reset} ${colors.dim}(also "Already up to date"; added to ${files.join(', ')}).${colors.reset}`);
     console.log(`  ${colors.dim}Load it now:${colors.reset} ${colors.cyan}${shell.reloadHint()}${colors.reset}`);
-    console.log(`  ${colors.dim}Turn off: gitsafty pull-scan off${colors.reset}\n`);
+    console.log('');
   }
 }
 
@@ -64,12 +60,16 @@ async function main() {
       if ((refreshed.length || shells.length) && !hookCommands.includes(command)) {
         console.log(`${colors.green}✔ GitSafty ${pkg.version}: updated ${[...refreshed.map(t => `${t} hook`), ...shells.map(f => require('path').basename(f))].join(', ')} to this version.${colors.reset}`);
       }
-      // Pull scan is on by default: existing global installs get it on update too
-      // (only from the real global copy, and never if the user turned it off).
+      // Pull scan is always on: added back if missing (only from the real global copy).
       if (require('../src/installer').isPermanentGlobalInstall()) {
+        // Global install protects the whole PC on its own (npm 11+ may skip postinstall).
+        const auto = require('../src/installer').autoGlobalSetup();
+        if (auto.installed && !hookCommands.includes(command)) {
+          console.log(`${colors.green}✔ Every git repository on this PC is now protected${colors.reset} ${colors.dim}(push + clone + pull malware scan). Open a new terminal.${colors.reset}`);
+        }
         const added = shell.enableByDefault({ onlyIfGlobalHooks: true });
         if (added.length && !hookCommands.includes(command)) {
-          console.log(`${colors.green}✔ Every git pull is now scanned${colors.reset} ${colors.dim}(also "Already up to date"; ${added.map(f => require('path').basename(f)).join(', ')}). Open a new terminal. Turn off: gitsafty pull-scan off${colors.reset}`);
+          console.log(`${colors.green}✔ Every git pull is now scanned${colors.reset} ${colors.dim}(also "Already up to date"; ${added.map(f => require('path').basename(f)).join(', ')}). Open a new terminal.${colors.reset}`);
         }
       }
     } catch (_) {}
@@ -255,14 +255,14 @@ async function main() {
           console.log(`  Load it now: ${colors.cyan}${shell.reloadHint()}${colors.reset}\n`);
         }
       } else if (sub === 'off' || sub === 'remove' || sub === 'disable') {
-        const res = shell.removeShellIntegration({ optOut: true });
-        console.log(`\n${colors.yellow}${colors.bold}✔ Pull scan turned off${res.files.length ? ` (removed from ${res.files.join(', ')})` : ''}. GitSafty will not turn it on again by itself.${colors.reset}`);
-        console.log(`  ${colors.dim}Open a new terminal to finish. Pulls that bring changes are still scanned by the git hooks. Turn on again: gitsafty pull-scan on${colors.reset}\n`);
+        console.log(`\n${colors.yellow}${colors.bold}Pull scan can't be turned off.${colors.reset} Every clone, pull and push is always checked.`);
+        console.log(`  ${colors.dim}To stop GitSafty completely, remove it: gitsafty uninstall --global${colors.reset}\n`);
+        process.exitCode = 1;
       } else {
         const st = shell.shellIntegrationStatus();
         console.log(st.installed.length
           ? `\n${colors.green}✔ Pull scan is ON${colors.reset} ${colors.dim}(${st.installed.join(', ')})${colors.reset}\n`
-          : `\n${colors.yellow}Pull scan is OFF${st.optedOut ? ' (you turned it off)' : ''}.${colors.reset} Pulls that bring changes are still scanned by the git hooks.\n  Turn on scanning for every pull: ${colors.cyan}gitsafty pull-scan on${colors.reset}\n`);
+          : `\n${colors.yellow}Pull scan is not set up in this shell.${colors.reset} Set it up: ${colors.cyan}gitsafty pull-scan on${colors.reset}\n`);
       }
       break;
     }
@@ -464,20 +464,20 @@ ${colors.bold}Commands:${colors.reset}
   ${colors.green}signatures${colors.reset} [update]  Learned malware patterns (malicious npm/PyPI packages, hashes), updated daily
   ${colors.green}full-scan${colors.reset} <folder>  Full Scan: EVERYTHING in a folder, also non-git projects and inside zip/jar/apk/tar/gz/7z/rar (--clean removes)
                (malware, git backdoors, IDE auto-run, secrets) [--clean] [--deep] [--json]
-  ${colors.green}pull-scan${colors.reset} on|off  Scan after EVERY git pull, also "Already up to date" (adds a git shell function)
+  ${colors.green}pull-scan${colors.reset} [on]  Every git pull is scanned, also "Already up to date" (always on; "on" repairs it)
   ${colors.green}doctor${colors.reset}       Find broken/outdated installs and show the exact fix (--fix applies it)
   ${colors.green}update${colors.reset}       Check npm for a new version and install it
   ${colors.green}uninstall${colors.reset}    Remove hooks from this repo (outside a repo, or with --global: remove global hooks)
 
 ${colors.bold}How it works:${colors.reset}
-  1. Run ${colors.cyan}npx @arifbiswas/git-pre-push init${colors.reset} in any git repository.
+  1. Install it globally: ${colors.cyan}npm install -g @arifbiswas/git-pre-push${colors.reset} (every repo on this PC is protected automatically).
   2. Whenever you run ${colors.cyan}git push${colors.reset}, GitSafty automatically intercepts and scans:
      - Outgoing modified files for blacklisted & trojan scripts (temp_auto_push.bat, .vbs, .ps1, .exe, etc.)
      - Outgoing diff content for obfuscated payloads (base64 eval, powershell cradles, curl | bash, lolbins)
      - IDE settings (.vscode/tasks.json, .vscode/settings.json, JetBrains configs)
      - Leaked API keys, private keys, and .env files
   3. If malware or critical secrets are detected, ${colors.red}${colors.bold}the push is rejected immediately${colors.reset}!
-  4. With ${colors.cyan}npx @arifbiswas/git-pre-push init --global${colors.reset}, every ${colors.cyan}git clone${colors.reset} / ${colors.cyan}git pull${colors.reset} on this device is scanned too.
+  4. Every ${colors.cyan}git clone${colors.reset} / ${colors.cyan}git pull${colors.reset} on this device is scanned too.
      ${colors.bold}Confirmed${colors.reset} malware is removed automatically (backup kept in .git/gitsafty-quarantine/).
      ${colors.bold}Suspicious${colors.reset} items are only reported, never touched.
      Disable auto-removal with ${colors.cyan}"autoClean": false${colors.reset} in .gitsafetyrc.json or GITSAFTY_NO_AUTOCLEAN=1.

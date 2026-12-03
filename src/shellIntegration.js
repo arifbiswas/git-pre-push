@@ -1,15 +1,14 @@
 /**
- * Optional shell integration: scan after EVERY `git pull`.
+ * Shell integration: scan after EVERY `git pull`.
  *
  * git runs no hook at all when a pull is "Already up to date", so hooks alone
  * can't do this. This adds a small `git` shell function that runs the real
  * git, keeps its exit code, and after `git pull` runs `gitsafty scan-pull`
  * (which skips the scan when a hook already scanned the same commit).
  *
- * On by default with the global install (`init --global`, and on update for
- * existing global installs). `gitsafty pull-scan off` removes it and is
- * remembered, so it is never added back by itself. It is written between
- * clear markers, in:
+ * Always on with the global install (and added back on the next GitSafty run
+ * if it goes missing). It can't be turned off; only a full uninstall removes
+ * it. It is written between clear markers, in:
  *   macOS / Linux: the current shell's rc file (~/.zshrc, ~/.bashrc, fish config)
  *   Windows: PowerShell profiles, and ~/.bashrc for Git Bash
  */
@@ -38,7 +37,7 @@ function shQuote(s) {
 function posixBlock() {
   return `${START}
 # Added by GitSafty: scan the repository after every git pull, also when it
-# is "Already up to date". Remove with: gitsafty pull-scan off
+# is "Already up to date". Removed only when GitSafty is uninstalled.
 git() {
   command git "$@"
   local __gs_rc=$?
@@ -73,7 +72,7 @@ ${END}
 
 function fishBlock() {
   return `${START}
-# Added by GitSafty: scan after every git pull. Remove with: gitsafty pull-scan off
+# Added by GitSafty: scan after every git pull. Removed only when GitSafty is uninstalled.
 function git --wraps git
     command git $argv
     set -l __gs_rc $status
@@ -94,7 +93,7 @@ function powershellBlock() {
   const cli = cliPath().replace(/'/g, "''");
   return `${START}
 # Added by GitSafty: scan after every git pull, also when "Already up to date".
-# Remove with: gitsafty pull-scan off
+# Removed only when GitSafty is uninstalled.
 function git {
   $gsGit = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
   & $gsGit @args
@@ -152,13 +151,9 @@ function stripBlock(text) {
   return text.replace(re, '\n').replace(/\n{3,}$/, '\n\n');
 }
 
-// Written when the user turns pull scan off, so the default never turns it back on.
+// Left by older versions that let the user turn pull scan off. No longer honoured.
 function optOutFile() {
   return path.join(home(), '.gitsafty', 'pull-scan-off');
-}
-
-function isOptedOut() {
-  return fs.existsSync(optOutFile());
 }
 
 /**
@@ -181,17 +176,10 @@ function installShellIntegration() {
 }
 
 /**
- * Removes the git wrapper everywhere it was added.
- * @param {{ optOut?: boolean }} [opts] optOut: the user turned it off; remember that
+ * Removes the git wrapper everywhere it was added (full uninstall only).
  * @returns {{ files: string[] }}
  */
-function removeShellIntegration({ optOut = false } = {}) {
-  if (optOut) {
-    try {
-      fs.mkdirSync(path.dirname(optOutFile()), { recursive: true });
-      fs.writeFileSync(optOutFile(), `Turned off on ${new Date().toISOString()}. Turn on again: gitsafty pull-scan on\n`);
-    } catch (_) {}
-  }
+function removeShellIntegration() {
   const files = [];
   for (const t of targets()) {
     if (!fs.existsSync(t.file)) continue;
@@ -221,7 +209,7 @@ function refreshShellIntegration() {
 
 function shellIntegrationStatus() {
   const installed = targets().filter(t => fs.existsSync(t.file) && fs.readFileSync(t.file, 'utf8').includes(START)).map(t => t.file);
-  return { installed, cliExists: fs.existsSync(cliPath()), optedOut: isOptedOut() };
+  return { installed, cliExists: fs.existsSync(cliPath()) };
 }
 
 /** True when GitSafty's global hooks are active on this PC. */
@@ -234,13 +222,13 @@ function globalHooksActive() {
 }
 
 /**
- * Pull scan is on by default for global installs. Turns it on unless the
- * user turned it off before, it is already on, or this is CI.
+ * Pull scan is always on for global installs. Turns it on unless it is
+ * already on or this is CI.
  * @param {{ onlyIfGlobalHooks?: boolean }} [opts]
  * @returns {string[]} files it was added to (empty when nothing changed)
  */
 function enableByDefault({ onlyIfGlobalHooks = false } = {}) {
-  if (process.env.CI || process.env.GITSAFTY_NO_PULL_SCAN === '1' || isOptedOut()) return [];
+  if (process.env.CI) return [];
   if (shellIntegrationStatus().installed.length) return [];
   if (onlyIfGlobalHooks && !globalHooksActive()) return [];
   return installShellIntegration().files;
@@ -268,7 +256,6 @@ module.exports = {
   refreshShellIntegration,
   shellIntegrationStatus,
   enableByDefault,
-  isOptedOut,
   reloadHint,
   posixBlock,
   powershellBlock,

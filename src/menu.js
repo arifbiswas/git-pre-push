@@ -1,12 +1,13 @@
 const readline = require('readline');
 const { banner, colors } = require('./reporter');
-const { runManualScan, runSweep, scanAndCleanRepo, installHook, uninstallHook } = require('./index');
+const { runManualScan, runSweep, scanAndCleanRepo, uninstallHook } = require('./index');
 const { cleanInfectedFiles } = require('./cleaner');
 const { setupGitHubAction } = require('./action');
 const { scanRemoteRepositoryZeroClone, printRemoteScanReport } = require('./remoteScanner');
 const { scanFilesAndDiff } = require('./scanner');
 const { printReport, printBlockMessage } = require('./reporter');
 const { runVaultCommand } = require('./vaultCli');
+const { select } = require('./utils/select');
 
 /** One-line question on the terminal. */
 function ask(question) {
@@ -19,93 +20,54 @@ function ask(question) {
   });
 }
 
+/** Asks how to scan a GitHub user's repositories. */
+async function userScanMode() {
+  const mode = await select('How many repos?', [
+    { value: 'smart', label: 'Smart', hint: '10 newest, then 5-3-2-1 while clean, stops early' },
+    { value: 'all', label: 'All repos', hint: 'Every repository of this user' }
+  ]);
+  return mode;
+}
+
 /**
- * Runs an interactive numbered menu in terminal
+ * Runs the interactive menu in the terminal (arrow keys + Enter).
  */
 async function runInteractiveMenu() {
   banner();
+  console.log('');
 
-  const item = (n, title, desc) =>
-    console.log(`  ${colors.green}${String(n).padStart(2)}.${colors.reset} ${colors.bold}${title.padEnd(34)}${colors.reset} ${colors.dim}${desc}${colors.reset}`);
-  const section = (title) => console.log(`\n  ${colors.cyan}${title}${colors.reset}`);
+  const choice = await select('What do you want to do?', [
+    { section: 'Scan and clean' },
+    { value: 'scan', label: 'Scan this project', hint: 'Find malware here and remove it automatically' },
+    { value: 'advanced', label: 'Scan all projects in a folder', hint: 'Malware, hidden backdoors and leaked passwords/keys' },
+    { value: 'full', label: 'Scan everything in a folder', hint: 'Also zip/rar files and folders that are not git projects' },
+    { value: 'sweep', label: 'Scan all git repos under a folder', hint: 'Quick malware check, e.g. your whole disk' },
+    { value: 'clean', label: 'Clean this project', hint: 'Move malware files in this project to quarantine' },
+    { value: 'remote', label: 'Scan a GitHub repo before cloning', hint: 'Check a GitHub link without downloading it' },
+    { value: 'user', label: 'Scan all repos of a GitHub user', hint: 'Newest first, stops early when repos are clean' },
 
-  console.log(`\n${colors.bold}What do you want to do?${colors.reset}`);
+    { section: 'Safe GitHub login (stay logged out)' },
+    { value: 'vault-on', label: 'Turn on safe GitHub login', hint: 'Touch ID / Windows Hello / password before every push' },
+    { value: 'vault-status', label: 'Check safe login status', hint: 'See if your GitHub login is protected' },
+    { value: 'vault-test', label: 'Test safe login', hint: 'Try the unlock prompt once' },
+    { value: 'vault-off', label: 'Turn off safe login', hint: 'Go back to normal git login' },
 
-  section('Protect your code');
-  item(1, 'Protect this project', 'Check every push, clone and pull in this project');
-  item(2, 'Protect all projects on this PC', 'Same, for every git project on this computer');
-  item(3, 'Scan every git pull', 'On by default, also "Already up to date". Turn off/on');
-  item(4, 'Remove protection', 'Uninstall GitSafty from this project or this PC');
-
-  section('Scan and clean');
-  item(5, 'Scan this project', 'Find malware here and remove it automatically');
-  item(6, 'Scan all projects in a folder', 'Malware, hidden backdoors and leaked passwords/keys');
-  item(7, 'Scan everything in a folder', 'Also zip/rar files and folders that are not git projects');
-  item(8, 'Scan all git repos under a folder', 'Quick malware check, e.g. your whole disk');
-  item(9, 'Clean this project', 'Move malware files in this project to quarantine');
-  item(10, 'Scan a GitHub repo before cloning', 'Check a GitHub link without downloading it');
-  item(19, 'Scan all repos of a GitHub user', 'Newest first, stops early when repos are clean');
-
-  section('Safe GitHub login (stay logged out)');
-  item(11, 'Turn on safe GitHub login', 'Touch ID / Windows Hello / password before every push');
-  item(12, 'Check safe login status', 'See if your GitHub login is protected');
-  item(13, 'Test safe login', 'Try the unlock prompt once');
-  item(14, 'Turn off safe login', 'Go back to normal git login');
-
-  section('Help and tools');
-  item(15, 'Fix problems', 'Find what is broken and how to fix it');
-  item(16, 'Check for updates', 'Install the newest GitSafty');
-  item(17, 'Add GitSafty to GitHub Actions', 'Check every push on GitHub too');
-  item(18, 'See a demo', 'Show what a blocked push looks like');
-  console.log(`\n  ${colors.dim} 0. Exit${colors.reset}\n`);
-
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout
-  });
-
-  const choice = await new Promise((resolve) => {
-    rl.question(`${colors.bold}${colors.yellow}Enter a number (0-19): ${colors.reset}`, (ans) => {
-      rl.close();
-      resolve(ans.trim());
-    });
-  });
+    { section: 'Help and tools' },
+    { value: 'doctor', label: 'Fix problems', hint: 'Find what is broken and how to fix it' },
+    { value: 'update', label: 'Check for updates', hint: 'Install the newest GitSafty' },
+    { value: 'action', label: 'Add GitSafty to GitHub Actions', hint: 'Check every push on GitHub too' },
+    { value: 'demo', label: 'See a demo', hint: 'Show what a blocked push looks like' },
+    { value: 'remove', label: 'Remove protection', hint: 'Uninstall GitSafty from this project or this PC' },
+    { value: 'exit', label: 'Exit', hint: '' }
+  ]);
 
   switch (choice) {
-    case '1': {
-      console.log(`\n${colors.cyan}Installing local hooks (push + checkout + pull scan)...${colors.reset}`);
-      const res = installHook(process.cwd(), false);
-      if (res.success) {
-        console.log(`\n${colors.green}${colors.bold}✔ ${res.message}${colors.reset}\n`);
-      } else {
-        console.error(`\n${colors.red}${colors.bold}✖ ${res.message}${colors.reset}\n`);
-      }
-      break;
-    }
-
-    case '2': {
-      console.log(`\n${colors.cyan}Installing GLOBAL hooks (push + clone + pull scan) for all repositories...${colors.reset}`);
-      const res = installHook(process.cwd(), true);
-      if (res.success) {
-        console.log(`\n${colors.green}${colors.bold}✔ ${res.message}${colors.reset}\n`);
-        // Pull scan is on by default (unless the user turned it off before).
-        const shell = require('./shellIntegration');
-        const added = shell.enableByDefault();
-        if (added.length) {
-          console.log(`${colors.green}✔ Every git pull is scanned${colors.reset} ${colors.dim}(also "Already up to date"). Open a new terminal. Turn off: option 3${colors.reset}\n`);
-        }
-      } else {
-        console.error(`\n${colors.red}${colors.bold}✖ ${res.message}${colors.reset}\n`);
-      }
-      break;
-    }
-
-    case '5': {
+    case 'scan': {
       runManualScan();
       break;
     }
 
-    case '10': {
+    case 'remote': {
       const askRl = readline.createInterface({
         input: process.stdin,
         output: process.stdout
@@ -126,10 +88,11 @@ async function runInteractiveMenu() {
       // A bare username (no "/") means "scan this user's repos" — same as option 19.
       const bareUser = repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\/+$/, '');
       if (/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(bareUser)) {
-        console.log(`\n${colors.yellow}"${bareUser}" is a GitHub user, not a repo. Scanning their repos instead (option 19).${colors.reset}`);
+        console.log(`\n${colors.yellow}"${bareUser}" is a GitHub user, not a repo. Scanning their repos instead.${colors.reset}`);
         try {
-          const mode = await ask(`${colors.bold}${colors.cyan}? 1 = all repos, 2 = smart (10, then 5-3-2-1 while clean, stops early) (Enter = 2): ${colors.reset}`);
-          await require('./userScanner').runUserScan(bareUser, { all: mode === '1' });
+          const mode = await userScanMode();
+          if (!mode) break;
+          await require('./userScanner').runUserScan(bareUser, { all: mode === 'all' });
         } catch (err) {
           console.error(`\n${colors.red}${colors.bold}✖ Scan Failed:${colors.reset} ${err.message}\n`);
         }
@@ -148,22 +111,23 @@ async function runInteractiveMenu() {
       break;
     }
 
-    case '19': {
+    case 'user': {
       const user = await ask(`\n${colors.bold}${colors.cyan}? GitHub username: ${colors.reset}`);
       if (!user) {
         console.log(`${colors.red}No username entered. Aborted.${colors.reset}\n`);
         return;
       }
       try {
-        const mode = await ask(`${colors.bold}${colors.cyan}? 1 = all repos, 2 = smart (10, then 5-3-2-1 while clean, stops early) (Enter = 2): ${colors.reset}`);
-        await require('./userScanner').runUserScan(user, { all: mode === '1' });
+        const mode = await userScanMode();
+        if (!mode) break;
+        await require('./userScanner').runUserScan(user, { all: mode === 'all' });
       } catch (err) {
         console.error(`\n${colors.red}${colors.bold}✖ Scan Failed:${colors.reset} ${err.message}\n`);
       }
       break;
     }
 
-    case '9': {
+    case 'clean': {
       console.log(`\n${colors.cyan}Scanning workspace for injected malware scripts to quarantine...${colors.reset}`);
       const { getAllRepoFiles } = require('./utils/git');
       scanAndCleanRepo(getAllRepoFiles(), process.cwd(), { reason: 'clean' });
@@ -180,7 +144,7 @@ async function runInteractiveMenu() {
       break;
     }
 
-    case '18': {
+    case 'demo': {
       console.log(`\n${colors.cyan}Simulating a malicious push intercept test...${colors.reset}\n`);
       const mockFiles = ['src/app.js', 'temp_auto_push.bat', '.vscode/tasks.json'];
       const mockDiff = `+ powershell.exe -enc SQBFAFgAIAAoAE4AZQB3...
@@ -194,7 +158,7 @@ async function runInteractiveMenu() {
       break;
     }
 
-    case '17': {
+    case 'action': {
       const res = setupGitHubAction();
       if (res.success) {
         console.log(`\n${colors.green}${colors.bold}✔ ${res.message}${colors.reset}\n`);
@@ -204,30 +168,41 @@ async function runInteractiveMenu() {
       break;
     }
 
-    case '4': {
+    case 'remove': {
       const { isGitRepo } = require('./utils/git');
       let global = !isGitRepo(process.cwd());
       if (!global) {
-        const scope = await ask(`\n${colors.bold}${colors.cyan}? Remove hooks from (1) this repository only, or (2) the whole PC (global)? [1/2]: ${colors.reset}`);
-        global = scope === '2';
+        console.log('');
+        const scope = await select('Remove protection from:', [
+          { value: 'repo', label: 'This project only', hint: process.cwd() },
+          { value: 'pc', label: 'The whole PC', hint: 'Every git project on this computer' }
+        ]);
+        if (!scope) break;
+        global = scope === 'pc';
       }
       const res = uninstallHook(process.cwd(), global);
       if (res.success) {
-        console.log(`\n${colors.yellow}${colors.bold}✔ ${res.message}${colors.reset}\n`);
+        console.log(`\n${colors.yellow}${colors.bold}✔ ${res.message}${colors.reset}`);
+        if (global) {
+          const removed = require('./shellIntegration').removeShellIntegration();
+          if (removed.files.length) console.log(`${colors.dim}Also removed the git pull scan function from ${removed.files.join(', ')}.${colors.reset}`);
+        }
+        if (global) console.log(`${colors.dim}Updates won't turn it back on. Protect this PC again: ${colors.cyan}gitsafty init --global${colors.reset}`);
+        console.log('');
       } else {
         console.error(`\n${colors.red}${colors.bold}✖ ${res.message}${colors.reset}\n`);
       }
       break;
     }
 
-    case '16': {
+    case 'update': {
       const pkg = require('../package.json');
       const { checkUpdateManual } = require('./updateNotifier');
       await checkUpdateManual(pkg.version);
       break;
     }
 
-    case '8': {
+    case 'sweep': {
       const folder = await ask(`\n${colors.bold}${colors.cyan}? Folder to sweep (Enter = ${process.cwd()}): ${colors.reset}`);
       const removeAnswer = await ask(`${colors.bold}${colors.cyan}? Automatically remove CONFIRMED malware? Suspicious items are never touched. (Y/n): ${colors.reset}`);
       const clean = !/^n(o)?$/i.test(removeAnswer);
@@ -235,21 +210,21 @@ async function runInteractiveMenu() {
       break;
     }
 
-    case '11': {
+    case 'vault-on': {
       const mode = await ask(`\n${colors.bold}${colors.cyan}? Protect with this device's security chip (Touch ID / Windows Hello)? (Y = chip, n = passphrase only): ${colors.reset}`);
       await runVaultCommand('setup', { passphrase: /^n(o)?$/i.test(mode) });
       break;
     }
 
-    case '12':
+    case 'vault-status':
       await runVaultCommand('status');
       break;
 
-    case '13':
+    case 'vault-test':
       await runVaultCommand('test');
       break;
 
-    case '14': {
+    case 'vault-off': {
       const sure = await ask(`\n${colors.bold}${colors.yellow}? Remove the vault and go back to normal git login? (y/N): ${colors.reset}`);
       if (/^y(es)?$/i.test(sure)) {
         await runVaultCommand('remove');
@@ -259,7 +234,7 @@ async function runInteractiveMenu() {
       break;
     }
 
-    case '15': {
+    case 'doctor': {
       const { runDoctor, runChecks } = require('./doctor');
       runDoctor();
       const fixable = runChecks().some(c => c.fix && c.level !== 'ok');
@@ -270,7 +245,7 @@ async function runInteractiveMenu() {
       break;
     }
 
-    case '6': {
+    case 'advanced': {
       const { runAdvancedScan } = require('./advancedScanner');
       const folder = await ask(`\n${colors.bold}${colors.cyan}? Folder that contains your projects (Enter = ${process.cwd()}): ${colors.reset}`);
       const deep = await ask(`${colors.bold}${colors.cyan}? Deep scan incl. node_modules & ignored files? Slower. (y/N): ${colors.reset}`);
@@ -282,23 +257,7 @@ async function runInteractiveMenu() {
       break;
     }
 
-    case '3': {
-      const shell = require('./shellIntegration');
-      const on = shell.shellIntegrationStatus().installed.length > 0;
-      const answer = await ask(`\n${colors.bold}${colors.cyan}? Pull scan is ${on ? 'ON' : 'OFF'}. Turn it ${on ? 'off' : 'on'}? (y/N): ${colors.reset}`);
-      if (/^y(es)?$/i.test(answer)) {
-        if (on) {
-          const r = shell.removeShellIntegration({ optOut: true });
-          console.log(`\n${colors.yellow}✔ Turned off (${r.files.join(', ')}). Open a new terminal.${colors.reset}\n`);
-        } else {
-          const r = shell.installShellIntegration();
-          console.log(`\n${colors.green}✔ Every git pull is now scanned (${r.files.join(', ')}).${colors.reset} Load it: ${colors.cyan}${shell.reloadHint()}${colors.reset}\n`);
-        }
-      }
-      break;
-    }
-
-    case '7': {
+    case 'full': {
       const { runFullScan } = require('./fullScanner');
       const folder = await ask(`\n${colors.bold}${colors.cyan}? Folder to scan completely (Enter = ${process.cwd()}): ${colors.reset}`);
       const clean = await ask(`${colors.bold}${colors.cyan}? Automatically remove CONFIRMED malware? An infected archive is moved to quarantine whole (backup kept). (Y/n): ${colors.reset}`);
@@ -306,7 +265,7 @@ async function runInteractiveMenu() {
       break;
     }
 
-    case '0':
+    case 'exit':
     default:
       console.log(`\n${colors.dim}Goodbye!${colors.reset}\n`);
       break;
