@@ -123,6 +123,19 @@ async function runInteractiveMenu() {
         return;
       }
 
+      // A bare username (no "/") means "scan this user's repos" — same as option 19.
+      const bareUser = repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\/+$/, '');
+      if (/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(bareUser)) {
+        console.log(`\n${colors.yellow}"${bareUser}" is a GitHub user, not a repo. Scanning their repos instead (option 19).${colors.reset}`);
+        try {
+          const mode = await ask(`${colors.bold}${colors.cyan}? 1 = all repos, 2 = smart (10, then 5-3-2-1 while clean, stops early) (Enter = 2): ${colors.reset}`);
+          await require('./userScanner').runUserScan(bareUser, { all: mode === '1' });
+        } catch (err) {
+          console.error(`\n${colors.red}${colors.bold}✖ Scan Failed:${colors.reset} ${err.message}\n`);
+        }
+        break;
+      }
+
       console.log(`\n${colors.cyan}Starting Zero-Clone In-Memory Security Audit...${colors.reset}`);
       try {
         const result = await scanRemoteRepositoryZeroClone(repoUrl, null, (msg) => {
