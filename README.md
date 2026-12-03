@@ -138,7 +138,7 @@ gitsafty full-scan ~/Downloads
 gitsafty full-scan ~/Downloads --clean
 ```
 
-Checks every file, also folders that are not git projects, and the files **inside** zip, rar, 7z, tar.gz, jar, apk and similar archives, without unpacking them. Use it for downloads, old backups or a project someone sent you as a zip. `node_modules`, `vendor` and other downloaded packages are skipped. With `--clean`, an infected archive is moved to quarantine. 
+Checks every file, also folders that are not git projects, and the files **inside** zip, rar, 7z, tar.gz, jar, apk and similar archives, without unpacking them. Use it for downloads, old backups or a project someone sent you as a zip. `node_modules`, `vendor` and other downloaded packages, and build output (`build`, `dist`, `out`, `.output`, `target`, `coverage`), are always skipped. With `--clean`, an infected archive is moved to quarantine. 
 
 ### All git repos on your disk
 

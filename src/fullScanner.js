@@ -29,7 +29,7 @@ const { removeConfirmedMalware, notifyDesktop } = require('./malwareCleaner');
 const { walkArchive, detectArchiveType } = require('./archive');
 const { colors } = require('./reporter');
 
-// Downloaded packages and caches: never scanned by Full Scan.
+// Downloaded packages, caches and build output: never scanned by Full Scan.
 const DEPENDENCY_DIRS = new Set([
   'node_modules', 'bower_components', 'jspm_packages', '.pnpm-store', '.yarn', '.npm', '.bun',
   'vendor', // composer (PHP), bundler, go
@@ -37,6 +37,8 @@ const DEPENDENCY_DIRS = new Set([
   '.venv', 'venv', 'site-packages', '__pycache__', '.tox', '.mypy_cache', '.pytest_cache',
   '.nuget', '.cargo', '.rustup', '.cache', 'DerivedData', '.expo', '.next', '.nuxt',
   '.turbo', '.parcel-cache', '.svelte-kit', '.angular', '.git',
+  // build output (generated from your code, rebuilt any time)
+  'build', 'dist', 'out', '.output', 'target', 'coverage',
   // GitSafty's own quarantine (backups of removed malware) and the trash
   '.gitsafty', 'gitsafty-quarantine', '.Trash', '$RECYCLE.BIN'
 ]);
@@ -301,7 +303,7 @@ function runFullScan(target, { clean = false, json = false } = {}) {
   const tty = !json && process.stdout.isTTY;
   if (!json) {
     console.log(`\n${colors.cyan}${colors.bold}🧪 Full Scan${colors.reset} ${colors.dim}${abs}${colors.reset}`);
-    console.log(`${colors.dim}Every file and every archive (zip, jar, apk, tar, gz, 7z, rar …), git repository or not · skipping node_modules, vendor & package caches · ${clean ? 'auto-remove confirmed malware' : 'report only'}${colors.reset}\n`);
+    console.log(`${colors.dim}Every file and every archive (zip, jar, apk, tar, gz, 7z, rar …), git repository or not · skipping node_modules, build output & package caches · ${clean ? 'auto-remove confirmed malware' : 'report only'}${colors.reset}\n`);
   }
 
   const result = fullScan(abs, {
@@ -346,7 +348,7 @@ function runFullScan(target, { clean = false, json = false } = {}) {
     console.log(`  ${confirmed.length ? colors.red : colors.green}Malware           : ${confirmed.length}${infectedArchives.length ? ` (${infectedArchives.length} archive(s))` : ''}${colors.reset}`);
     console.log(`  ${removed.length ? colors.green : colors.dim}Removed           : ${removed.length}${colors.reset}`);
     console.log(`  ${review.length ? colors.yellow : colors.green}To review         : ${review.length}${colors.reset}`);
-    console.log(`  ${colors.dim}Skipped           : ${result.skippedDirs} dependency folder(s) (node_modules, vendor …)${result.tooLarge.length ? `, ${result.tooLarge.length} file(s) too large` : ''}${result.cloudOnly ? `, ${result.cloudOnly} cloud-only file(s) not downloaded` : ''}${colors.reset}`);
+    console.log(`  ${colors.dim}Skipped           : ${result.skippedDirs} dependency/build folder(s) (node_modules, build, dist …)${result.tooLarge.length ? `, ${result.tooLarge.length} file(s) too large` : ''}${result.cloudOnly ? `, ${result.cloudOnly} cloud-only file(s) not downloaded` : ''}${colors.reset}`);
     if (clean_ && clean_.quarantineDir) console.log(`  ${colors.dim}Backups           : ${clean_.quarantineDir} (kept 1 hour)${colors.reset}`);
     console.log(`\n  ${colors.dim}Full report: ${reportPath} (deleted after 1 hour)${colors.reset}`);
     const left = confirmed.filter(f => !f.action.removed);
