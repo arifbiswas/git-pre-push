@@ -6,7 +6,10 @@
  *   docx/xlsx/pptx ...): parsed here (stored + deflate, zip64)
  *   tar, tar.gz / tgz, gz: parsed here
  *   7z, rar, bz2, xz, and zip entries with other compression: read through the
- *   system `7z` / `tar` (bsdtar) one entry at a time to stdout, if available
+ *   system `7z` / `tar` (bsdtar), if available. With 7z the archive is unpacked
+ *   once into a private temp folder (read only, never run, deleted right after),
+ *   because reading a solid archive one entry at a time unpacks it again for
+ *   every entry
  *
  * Archives are detected by their first bytes, not only by the file name, so a
  * renamed archive is still opened. Nested archives are opened too (limited depth).
@@ -24,7 +27,8 @@ const LIMITS = {
   maxTotalBytes: 1024 * 1024 * 1024, // all files of one top-level archive
   maxEntries: 100000,
   maxDepth: 4,
-  maxArchiveBytes: 1024 * 1024 * 1024 // archive file read into memory
+  maxArchiveBytes: 1024 * 1024 * 1024, // archive file read into memory
+  maxMillis: 3 * 60 * 1000 // time spent on one top-level archive
 };
 
 const ZIP_EXT = /\.(zip|jar|war|ear|apk|aab|aar|ipa|xpi|vsix|nupkg|whl|egg|crx|docx|xlsx|pptx|odt|ods|odp|epub|appx|msix|jmod|kmz)$/i;
@@ -232,6 +236,17 @@ function externalList(tool, file) {
   return r.stdout.split(/\r?\n/).filter(n => n && !n.endsWith('/')).map(name => ({ name, size: 0, encrypted: false }));
 }
 
+/** 7z only: unpacks the whole archive once into a private temp folder. Returns the folder or null. */
+function externalExtractAll(tool, file, timeout) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitsafty-x-'));
+  const r = spawnSync(tool.bin, ['x', '-y', '-p', '-bd', `-o${dir}`, '--', file], { stdio: 'ignore', timeout: Math.max(1000, timeout) });
+  if (r.error && r.error.code === 'ETIMEDOUT') {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+    return null;
+  }
+  return dir; // exit 2 can still mean most files were unpacked: read what is there
+}
+
 function externalRead(tool, file, name, maxBytes) {
   const args = tool.kind === '7z' ? ['e', '-so', '-p', '--', file, name] : ['-xOf', file, '--', name];
   const r = spawnSync(tool.bin, args, { maxBuffer: maxBytes, timeout: 120000 });
@@ -251,12 +266,20 @@ function externalRead(tool, file, name, maxBytes) {
  * @param {Buffer} buf archive bytes
  * @param {string} name archive name (for type hints)
  * @param {(inner: string, data: Buffer) => void} onFile
- * @param {{ skipEntry?: (inner: string) => boolean }} [opts]
+ * @param {{ skipEntry?: (inner: string) => boolean, onProgress?: (inner: string) => void, maxMillis?: number }} [opts]
  * @returns {{ type, entries, scanned, problems: Array<{entry, reason}> }}
  */
 function walkArchive(buf, name, onFile, opts = {}) {
   const stats = { type: null, entries: 0, scanned: 0, bytes: 0, problems: [], encrypted: [] };
   const skip = opts.skipEntry || (() => false);
+  const progress = opts.onProgress || (() => {});
+  const deadline = Date.now() + (opts.maxMillis || LIMITS.maxMillis);
+  const timeUp = () => {
+    if (Date.now() < deadline) return false;
+    if (!stats.timeLimitHit) stats.problems.push({ entry: name, reason: `took longer than ${Math.round((opts.maxMillis || LIMITS.maxMillis) / 1000)}s, rest skipped` });
+    stats.timeLimitHit = true;
+    return true;
+  };
 
   const visit = (data, label, prefix, depth) => {
     const type = detectArchiveType(data.subarray(0, 512), label);
@@ -270,7 +293,8 @@ function walkArchive(buf, name, onFile, opts = {}) {
     const emit = (inner, content) => {
       stats.entries++;
       const full = prefix ? `${prefix}!/${inner}` : inner;
-      if (stats.entries > LIMITS.maxEntries) return;
+      if (stats.entries > LIMITS.maxEntries || stats.timeLimitHit) return;
+      progress(full);
       if (skip(inner)) return;
       if (content == null) return;
       stats.bytes += content.length;
@@ -290,6 +314,7 @@ function walkArchive(buf, name, onFile, opts = {}) {
       if (type === 'zip' || type === 'crx') {
         let tool = null;
         for (const e of zipEntries(data)) {
+          if (timeUp()) break;
           if (e.dir) continue;
           if (e.encrypted) { stats.encrypted.push(prefix ? `${prefix}!/${e.name}` : e.name); stats.entries++; continue; }
           if (e.size > LIMITS.maxEntryBytes) { stats.problems.push({ entry: e.name, reason: 'file larger than 64 MB inside archive, skipped' }); continue; }
@@ -307,6 +332,7 @@ function walkArchive(buf, name, onFile, opts = {}) {
         }
       } else if (type === 'tar') {
         for (const e of tarEntries(data)) {
+          if (timeUp()) break;
           if (e.size > LIMITS.maxEntryBytes) { stats.problems.push({ entry: e.name, reason: 'file larger than 64 MB inside archive, skipped' }); continue; }
           emit(e.name, e.data);
         }
@@ -324,12 +350,29 @@ function walkArchive(buf, name, onFile, opts = {}) {
         withTempFile(data, label, (f) => {
           const list = externalList(tool, f);
           if (!list) { stats.problems.push({ entry: prefix || label, reason: `${type} archive could not be opened (damaged or password protected)` }); return; }
-          for (const e of list) {
-            if (e.encrypted) { stats.encrypted.push(prefix ? `${prefix}!/${e.name}` : e.name); stats.entries++; continue; }
-            if (e.size > LIMITS.maxEntryBytes) { stats.problems.push({ entry: e.name, reason: 'file larger than 64 MB inside archive, skipped' }); continue; }
-            const r = externalRead(tool, f, e.name, LIMITS.maxEntryBytes);
-            if (r.data) emit(e.name, r.data);
-            else stats.problems.push({ entry: e.name, reason: r.tooLarge ? 'unpacks to more than 64 MB, skipped' : (r.error || 'could not read') });
+          // Unpack once when sizes are known and fit the limit; else read entry by entry.
+          const total = list.reduce((n, e) => n + (e.encrypted || e.size > LIMITS.maxEntryBytes ? 0 : e.size), 0);
+          const outDir = tool.kind === '7z' && list.length > 1 && total <= LIMITS.maxTotalBytes - stats.bytes
+            ? externalExtractAll(tool, f, deadline - Date.now()) : null;
+          try {
+            for (const e of list) {
+              if (timeUp()) break;
+              if (e.encrypted) { stats.encrypted.push(prefix ? `${prefix}!/${e.name}` : e.name); stats.entries++; continue; }
+              if (e.size > LIMITS.maxEntryBytes) { stats.problems.push({ entry: e.name, reason: 'file larger than 64 MB inside archive, skipped' }); continue; }
+              if (outDir) {
+                const p = path.resolve(outDir, e.name);
+                if (!p.startsWith(outDir + path.sep)) { stats.problems.push({ entry: e.name, reason: 'unsafe path inside archive, skipped' }); continue; }
+                let data;
+                try { data = fs.readFileSync(p); } catch (_) { stats.problems.push({ entry: e.name, reason: 'could not read' }); continue; }
+                emit(e.name, data);
+                continue;
+              }
+              const r = externalRead(tool, f, e.name, LIMITS.maxEntryBytes);
+              if (r.data) emit(e.name, r.data);
+              else stats.problems.push({ entry: e.name, reason: r.tooLarge ? 'unpacks to more than 64 MB, skipped' : (r.error || 'could not read') });
+            }
+          } finally {
+            if (outDir) try { fs.rmSync(outDir, { recursive: true, force: true }); } catch (_) {}
           }
         });
       }
