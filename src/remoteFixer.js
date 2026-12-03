@@ -9,7 +9,7 @@
  */
 
 const { detectMalware, CONFIRMED } = require('./rules/malware');
-const { applyRepairs } = require('./malwareCleaner');
+const { applyRepairs, relatedMalwareFiles } = require('./malwareCleaner');
 
 async function gh(method, path, token, body) {
   const res = await fetch(`https://api.github.com${path}`, {
@@ -46,6 +46,7 @@ async function fixRemoteRepo(repo, branch, files, token) {
   if (!info.permissions || !info.permissions.push) return { status: 'no-permission', files: [] };
 
   const out = [];
+  const confirmedAll = [];
   for (const file of Array.from(new Set(files))) {
     // Inside an archive: cannot be repaired in place.
     if (file.includes('!/')) { out.push({ file, action: 'manual' }); continue; }
@@ -56,6 +57,7 @@ async function fixRemoteRepo(repo, branch, files, token) {
       const findings = detectMalware(file, original).filter(f => f.verdict === CONFIRMED);
       const actionable = findings.filter(f => f.remedy.type !== 'manual' && f.remedy.type !== 'covered');
       if (!actionable.length) { out.push({ file, action: findings.length ? 'manual' : 'clean' }); continue; }
+      confirmedAll.push(...actionable);
 
       let plan = applyRepairs(file, original, findings);
       if (plan.mode === 'repair' && detectMalware(file, plan.content).some(f => f.verdict === CONFIRMED)) {
@@ -80,6 +82,27 @@ async function fixRemoteRepo(repo, branch, files, token) {
       }
     } catch (err) {
       out.push({ file, action: 'failed', error: err.message });
+    }
+  }
+  // Scripts a removed malicious IDE task launched (and what they launch): delete them too.
+  const done = new Set(out.map(o => o.file));
+  const shas = new Map();
+  const related = await relatedMalwareFiles(confirmedAll, async (p) => {
+    try {
+      const cur = await gh('GET', `${contentsPath(repo, p)}?ref=${encodeURIComponent(branch)}`, token);
+      shas.set(p, cur.sha);
+      return cur.encoding === 'base64' ? Buffer.from(cur.content, 'base64') : null;
+    } catch (_) {
+      return null;
+    }
+  });
+  for (const p of related) {
+    if (done.has(p) || !shas.has(p)) continue;
+    try {
+      await gh('DELETE', contentsPath(repo, p), token, { message: `security: delete malware file ${p}`, sha: shas.get(p), branch });
+      out.push({ file: p, action: 'deleted' });
+    } catch (err) {
+      out.push({ file: p, action: 'failed', error: err.message });
     }
   }
   return { status: 'fixed', files: out };
