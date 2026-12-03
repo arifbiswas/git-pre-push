@@ -37,7 +37,7 @@ describe('Pull scan shell integration', () => {
     }
   });
 
-  it('is on by default, and stays off once the user turns it off', function () {
+  it('is always on: added back by default and an old opt-out is ignored', function () {
     if (process.platform === 'win32') return this.skip();
     const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'gitsafty-shell-default-'));
     const saved = { HOME: process.env.HOME, SHELL: process.env.SHELL, CI: process.env.CI, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL };
@@ -56,15 +56,12 @@ describe('Pull scan shell integration', () => {
       assert.deepStrictEqual(shell.enableByDefault({ onlyIfGlobalHooks: true }), [rc], 'turned on by default');
       assert.deepStrictEqual(shell.enableByDefault(), [], 'already on: nothing to do');
 
-      shell.removeShellIntegration({ optOut: true });
-      assert.ok(shell.isOptedOut());
-      assert.deepStrictEqual(shell.enableByDefault(), [], 'user turned it off: never re-added');
-      assert.ok(!fs.readFileSync(rc, 'utf8').includes(shell.START));
+      // A pull-scan-off file left by an older version no longer stops it.
+      shell.removeShellIntegration();
+      fs.mkdirSync(path.join(sandbox, '.gitsafty'), { recursive: true });
+      fs.writeFileSync(path.join(sandbox, '.gitsafty', 'pull-scan-off'), 'old\n');
 
-      shell.installShellIntegration();
-      assert.ok(!shell.isOptedOut(), 'turning it on clears the opt-out');
-      shell.removeShellIntegration(); // uninstall (not an opt-out)
-      assert.deepStrictEqual(shell.enableByDefault(), [rc]);
+      assert.deepStrictEqual(shell.enableByDefault(), [rc], 'added back');
     } finally {
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) delete process.env[k]; else process.env[k] = v;

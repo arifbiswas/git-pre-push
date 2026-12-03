@@ -41,7 +41,7 @@ gitsafty_missing() {
   echo "" >&2
   echo "⚠  GitSafty is not reachable (\$GITSAFTY_CLI is missing and no gitsafty command on PATH)." >&2
   echo "   git still runs GitSafty's hooks, so protection is OFF until you fix this:" >&2
-  echo "   Reinstall:     npm install -g @arifbiswas/git-pre-push && gitsafty init --global" >&2
+  echo "   Reinstall:     npm install -g @arifbiswas/git-pre-push" >&2
   case "$HOOK_DIR" in
     *.git-hooks-safty)
       echo "   Or turn off:   git config --global --unset core.hooksPath && rm -rf ~/.git-hooks-safty" >&2 ;;
@@ -182,6 +182,7 @@ function installHook(cwd = process.cwd(), isGlobal = false) {
     // Set global core.hooksPath
     const { runGit } = require('./utils/git');
     runGit(`config --global core.hooksPath "${hooksDir}"`);
+    try { fs.rmSync(globalOptOutFile(), { force: true }); } catch (_) {}
   } else {
     if (!isGitRepo(cwd)) {
       return {
@@ -217,6 +218,35 @@ function installHook(cwd = process.cwd(), isGlobal = false) {
       success: false,
       message: `Failed to install hook: ${err.message}`
     };
+  }
+}
+
+/** Written when the user removes global protection, so updates never turn it back on. */
+function globalOptOutFile() {
+  const homeDir = process.env.HOME || process.env.USERPROFILE || '';
+  return path.join(homeDir, '.gitsafty', 'global-protection-off');
+}
+
+/**
+ * First run of a global install: protect every repository on this PC without
+ * asking for `gitsafty init --global`. Skipped when the user removed global
+ * protection before, or when git's global core.hooksPath belongs to another tool.
+ * @returns {{ installed: boolean, message?: string }}
+ */
+function autoGlobalSetup() {
+  try {
+    if (fs.existsSync(globalOptOutFile())) return { installed: false };
+    const prePush = path.join(globalHooksDir(), 'pre-push');
+    if (fs.existsSync(prePush) && fs.readFileSync(prePush, 'utf8').includes(HOOK_MARKER)) return { installed: false };
+    const { runGit } = require('./utils/git');
+    const configured = runGit('config --global core.hooksPath');
+    if (configured && !samePath(configured, globalHooksDir())) return { installed: false };
+    const res = installHook(process.cwd(), true);
+    if (!res.success) return { installed: false };
+    try { require('./shellIntegration').enableByDefault(); } catch (_) {}
+    return { installed: true, message: res.message };
+  } catch (_) {
+    return { installed: false };
   }
 }
 
@@ -279,6 +309,11 @@ function uninstallGlobalHook() {
   } catch (err) {
     return { success: false, message: `Failed to remove global hooks: ${err.message}` };
   }
+
+  try {
+    fs.mkdirSync(path.dirname(globalOptOutFile()), { recursive: true });
+    fs.writeFileSync(globalOptOutFile(), `Removed on ${new Date().toISOString()}. Turn on again: gitsafty init --global\n`);
+  } catch (_) {}
 
   let unset = false;
   if (ours && !fs.existsSync(dir)) {
@@ -390,6 +425,7 @@ function refreshOutdatedHooks() {
 module.exports = {
   installHook,
   uninstallHook,
+  autoGlobalSetup,
   refreshOutdatedHooks,
   isPermanentGlobalInstall,
   uninstallGlobalHook,

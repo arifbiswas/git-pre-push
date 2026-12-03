@@ -28,15 +28,11 @@ You need [Node.js](https://nodejs.org) 18 or newer and git.
 npm install -g @arifbiswas/git-pre-push
 ```
 
-```bash
-gitsafty init --global
-```
-
-That's it. Every git project on this computer is now protected.
+That's it. Every git project on this computer is now protected, no `init` needed. (If your npm skips install scripts, the first `gitsafty` command you run sets it up.)
 
 - Use `-g`. Without it GitSafty only lands inside one project and the `gitsafty` command does not exist. If you forget, GitSafty asks to install itself globally the first time it runs.
 - **Windows: `'gitsafty' is not recognized`?** Open a new terminal. Still not found? Add the folder shown by `npm config get prefix` to your `Path`.
-- `init --global` also turns on the check for pulls that say *"Already up to date"*. Open a new terminal once so it takes effect.
+- The install also turns on the check for pulls that say *"Already up to date"*. Open a new terminal once so it takes effect.
 
 Protect only one project instead:
 
@@ -49,40 +45,36 @@ gitsafty init
 
 ## The menu
 
-Run `gitsafty` with nothing after it:
+Run `gitsafty` with nothing after it. Move with **↑ / ↓**, press **Enter** to choose, **Esc** to leave:
 
 ```text
-What do you want to do?
-
-  Protect your code
-   1. Protect this project               Check every push, clone and pull in this project
-   2. Protect all projects on this PC    Same, for every git project on this computer
-   3. Scan every git pull                On by default, also "Already up to date". Turn off/on
-   4. Remove protection                  Uninstall GitSafty from this project or this PC
+What do you want to do? (↑/↓ move · Enter select · Esc exit)
 
   Scan and clean
-   5. Scan this project                  Find malware here and remove it automatically
-   6. Scan all projects in a folder      Malware, hidden backdoors and leaked passwords/keys
-   7. Scan everything in a folder        Also zip/rar files and folders that are not git projects
-   8. Scan all git repos under a folder  Quick malware check, e.g. your whole disk
-   9. Clean this project                 Move malware files in this project to quarantine
-  10. Scan a GitHub repo before cloning  Check a GitHub link without downloading it
-  19. Scan all repos of a GitHub user    Newest first, stops early when repos are clean
+  ❯ Scan this project                  Find malware here and remove it automatically
+    Scan all projects in a folder      Malware, hidden backdoors and leaked passwords/keys
+    Scan everything in a folder        Also zip/rar files and folders that are not git projects
+    Scan all git repos under a folder  Quick malware check, e.g. your whole disk
+    Clean this project                 Move malware files in this project to quarantine
+    Scan a GitHub repo before cloning  Check a GitHub link without downloading it
+    Scan all repos of a GitHub user    Newest first, stops early when repos are clean
 
   Safe GitHub login (stay logged out)
-  11. Turn on safe GitHub login          Touch ID / Windows Hello / password before every push
-  12. Check safe login status            See if your GitHub login is protected
-  13. Test safe login                    Try the unlock prompt once
-  14. Turn off safe login                Go back to normal git login
+    Turn on safe GitHub login          Touch ID / Windows Hello / password before every push
+    Check safe login status            See if your GitHub login is protected
+    Test safe login                    Try the unlock prompt once
+    Turn off safe login                Go back to normal git login
 
   Help and tools
-  15. Fix problems                       Find what is broken and how to fix it
-  16. Check for updates                  Install the newest GitSafty
-  17. Add GitSafty to GitHub Actions     Check every push on GitHub too
-  18. See a demo                         Show what a blocked push looks like
-
-   0. Exit
+    Fix problems                       Find what is broken and how to fix it
+    Check for updates                  Install the newest GitSafty
+    Add GitSafty to GitHub Actions     Check every push on GitHub too
+    See a demo                         Show what a blocked push looks like
+    Remove protection                  Uninstall GitSafty from this project or this PC
+    Exit
 ```
+
+Protection needs no menu item: the global install turns it on by itself.
 
 Everything in the menu is also a command, listed below.
 
@@ -90,7 +82,7 @@ Everything in the menu is also a command, listed below.
 
 ## Everyday use
 
-After `gitsafty init --global` you don't need to do anything. Use git as usual:
+After installing you don't need to do anything. Use git as usual:
 
 | You run | GitSafty does |
 |---|---|
@@ -102,19 +94,9 @@ When something is removed, you see what it was and where the backup is. Files in
 
 ### Scan every pull (on by default)
 
-Git runs nothing when a pull says *"Already up to date"*, so GitSafty adds a small `git` helper to your shell profile (`.zshrc`, `.bashrc`, fish or PowerShell) that checks those pulls too. It is **on by default** with the global install, and existing installs get it after updating. Open a new terminal once so it takes effect.
+Git runs nothing when a pull says *"Already up to date"*, so GitSafty adds a small `git` helper to your shell profile (`.zshrc`, `.bashrc`, fish or PowerShell) that checks those pulls too. It is added with the global install, and existing installs get it after updating. Open a new terminal once so it takes effect.
 
-Don't want it? Turn it off. GitSafty remembers this and never turns it back on by itself:
-
-```bash
-gitsafty pull-scan off
-```
-
-```bash
-gitsafty pull-scan on
-```
-
-Menu option **3** does the same. Pulls that bring new code are always checked, even with this off.
+It is **always on** and can't be turned off: every clone, pull and push is checked. If the helper goes missing from your profile, the next `gitsafty` command adds it back. Only removing GitSafty (`gitsafty uninstall --global`, or *Remove protection* in the menu) takes it away.
 
 ---
 
@@ -330,10 +312,10 @@ git config --global --remove-section credential.https://github.com
 | Command | What it does |
 |---|---|
 | `gitsafty` | Open the menu |
-| `gitsafty init --global` | Protect every project on this computer |
+| `gitsafty init --global` | Protect every project on this computer (done automatically on install; use it to turn protection back on after removing it) |
 | `gitsafty init` | Protect only this project |
 | `gitsafty uninstall` | Remove protection from this project (`--global` for the whole computer) |
-| `gitsafty pull-scan off` / `on` | Check pulls that say "Already up to date" (on by default) |
+| `gitsafty pull-scan` / `on` | Show / repair the check for pulls that say "Already up to date" (always on) |
 | `gitsafty scan` | Scan this project and remove confirmed malware |
 | `gitsafty scan-projects <folder>` | Scan all projects in a folder (`--clean`, `--deep`, `--json`) |
 | `gitsafty full-scan <folder or file>` | Scan everything, including zip/rar files and non-git folders (`--clean`, `--json`) |
