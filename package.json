@@ -1,6 +1,6 @@
 {
   "name": "gitsafty",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "description": "Zero-dependency pre-push security guard that stops malware, injected scripts, and leaked secrets from reaching GitHub.",
   "main": "src/index.js",
   "bin": {
