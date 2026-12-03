@@ -92,7 +92,17 @@ function fullScan(root, { onProgress } = {}) {
     skippedDirs: 0,
     tooLarge: [],
     unreadable: 0,
+    cloudOnly: 0,
     findings: []
+  };
+  // Progress by time (not by file count), so a big archive or slow file never looks frozen.
+  let lastTick = 0;
+  const tick = (current) => {
+    if (!onProgress) return;
+    const now = Date.now();
+    if (now - lastTick < 250) return;
+    lastTick = now;
+    onProgress(result, current);
   };
 
   const walk = (dir) => {
@@ -126,8 +136,10 @@ function fullScan(root, { onProgress } = {}) {
     let st;
     try { st = fs.statSync(full); } catch (_) { result.unreadable++; return; }
     if (!st.size) return;
+    // macOS iCloud / Dropbox / OneDrive "online only" file: reading it would download it (slow, can hang).
+    if (process.platform === 'darwin' && st.blocks === 0 && st.size > 4096) { result.cloudOnly++; return; }
     result.files++;
-    if (onProgress && result.files % 200 === 0) onProgress(result);
+    tick(rel);
 
     const head = readHead(full);
     if (!head) { result.unreadable++; return; }
@@ -145,7 +157,7 @@ function fullScan(root, { onProgress } = {}) {
     const stats = walkArchive(buf, path.basename(full), (inner, data) => {
       const innerName = inner.split('!/').pop();
       result.findings.push(...inspectContent(`${rel}!/${inner}`, innerName, data).map(f => ({ ...f, archive: rel })));
-    }, { skipEntry });
+    }, { skipEntry, onProgress: (inner) => tick(`${rel}!/${inner}`) });
     const own = result.findings.slice(before);
     result.archives.push({
       path: rel,
@@ -293,7 +305,13 @@ function runFullScan(target, { clean = false, json = false } = {}) {
   }
 
   const result = fullScan(abs, {
-    onProgress: tty ? (r) => process.stdout.write(`\r${colors.dim}  scanned ${r.files} files, ${r.archives.length} archives…${colors.reset}`) : null
+    onProgress: tty ? (r, current) => {
+      const secs = Math.round((Date.now() - started) / 1000);
+      const head = `  scanned ${r.files} files, ${r.archives.length} archives · ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s · `;
+      const room = Math.max(10, (process.stdout.columns || 100) - head.length - 1);
+      const cur = current && current.length > room ? '…' + current.slice(-(room - 1)) : (current || '');
+      process.stdout.write(`\r\x1b[K${colors.dim}${head}${cur}${colors.reset}`);
+    } : null
   });
   if (tty) process.stdout.write('\r\x1b[K');
 
@@ -328,7 +346,7 @@ function runFullScan(target, { clean = false, json = false } = {}) {
     console.log(`  ${confirmed.length ? colors.red : colors.green}Malware           : ${confirmed.length}${infectedArchives.length ? ` (${infectedArchives.length} archive(s))` : ''}${colors.reset}`);
     console.log(`  ${removed.length ? colors.green : colors.dim}Removed           : ${removed.length}${colors.reset}`);
     console.log(`  ${review.length ? colors.yellow : colors.green}To review         : ${review.length}${colors.reset}`);
-    console.log(`  ${colors.dim}Skipped           : ${result.skippedDirs} dependency folder(s) (node_modules, vendor …)${result.tooLarge.length ? `, ${result.tooLarge.length} file(s) too large` : ''}${colors.reset}`);
+    console.log(`  ${colors.dim}Skipped           : ${result.skippedDirs} dependency folder(s) (node_modules, vendor …)${result.tooLarge.length ? `, ${result.tooLarge.length} file(s) too large` : ''}${result.cloudOnly ? `, ${result.cloudOnly} cloud-only file(s) not downloaded` : ''}${colors.reset}`);
     if (clean_ && clean_.quarantineDir) console.log(`  ${colors.dim}Backups           : ${clean_.quarantineDir}${colors.reset}`);
     console.log(`\n  ${colors.dim}Full report: ${reportPath}${colors.reset}`);
     const left = confirmed.filter(f => !f.action.removed);
