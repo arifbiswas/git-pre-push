@@ -18,6 +18,10 @@ const LOCK_FILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer
 const CODE_EXT = /\.(m?js|cjs|jsx|tsx?|json|sh|bash|zsh|bat|cmd|ps1|psm1|vbs|py|php|rb|pl|html?|ya?ml|xml|gradle|kts|plist|desktop|service)$/i;
 const ASSET_EXT = /\.(woff2?|ttf|otf|eot|png|jpe?g|gif|ico|bmp|webp|svg|mp3|mp4|wav|pdf)$/i;
 const SPECIAL = /(^|\/)(\.vscode\/[^/]+\.json|\.idea\/[^/]+\.xml|Makefile|Dockerfile|\.npmrc|\.env[^/]*)$/;
+// IDE / hook folders: malware hides launchers and payloads there, often without an extension.
+const IDE_DIR = /(^|\/)(\.vscode|\.idea|\.cursor|\.devcontainer|\.husky|\.githooks)\//;
+// No extension (e.g. .vscode/eslint, bin/run): may be a script.
+const NO_EXT = /(^|\/)[^/.]+$/;
 
 const LIMITS = { maxFiles: 3000, maxFileBytes: 2 * 1024 * 1024, maxArchiveBytes: 25 * 1024 * 1024, concurrency: 8 };
 
@@ -45,7 +49,7 @@ function wanted(item) {
   if (SKIP_DIR.test(p) || LOCK_FILE.test(p)) return null;
   if (isArchiveName(p)) return item.size <= LIMITS.maxArchiveBytes ? 'archive' : null;
   if (item.size > LIMITS.maxFileBytes) return null;
-  if (CODE_EXT.test(p) || ASSET_EXT.test(p) || SPECIAL.test(p)) return 'file';
+  if (CODE_EXT.test(p) || ASSET_EXT.test(p) || SPECIAL.test(p) || IDE_DIR.test(p) || NO_EXT.test(p)) return 'file';
   return null;
 }
 

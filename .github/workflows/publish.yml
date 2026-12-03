@@ -96,18 +96,24 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      # GitSafty moved from @arifbiswas/git-pre-push to gitsafty. Publish this
-      # version once more under the old name (its update check then offers the
-      # switch), and deprecate the old name. Runs once: skipped when deprecated.
+      # GitSafty moved from @arifbiswas/git-pre-push to gitsafty. The old name
+      # got one final version (1.1.2) whose update check offers the switch.
+      # Publish it only if missing, then make sure every old version is
+      # deprecated (retried: a fresh version takes minutes to show up).
       - name: Final release of the old package name
         run: |
-          if [ -n "$(npm view @arifbiswas/git-pre-push deprecated 2>/dev/null)" ]; then
-            echo "old package already deprecated, skipping"
-            exit 0
+          OLD=@arifbiswas/git-pre-push
+          MSG="GitSafty is now 'gitsafty': npm uninstall -g @arifbiswas/git-pre-push && npm install -g gitsafty"
+          if ! npm view "$OLD@1.1.2" version >/dev/null 2>&1; then
+            npm pkg set name=$OLD version=1.1.2
+            npm publish --access public
+            git checkout -- package.json
           fi
-          npm pkg set name=@arifbiswas/git-pre-push
-          npm publish --access public
-          npm deprecate @arifbiswas/git-pre-push "GitSafty is now 'gitsafty': npm uninstall -g @arifbiswas/git-pre-push && npm install -g gitsafty"
-          git checkout -- package.json
+          for i in $(seq 1 20); do
+            npm deprecate "$OLD" "$MSG" || true
+            if [ -n "$(npm view "$OLD@1.1.2" deprecated 2>/dev/null)" ]; then echo "old package deprecated"; exit 0; fi
+            sleep 30
+          done
+          echo "::warning::old package not deprecated yet; run: npm deprecate $OLD \"$MSG\""
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
