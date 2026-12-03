@@ -737,5 +737,8 @@ module.exports = {
   vaultStatus,
   removeVault,
   unprotectedSshKeys,
-  parseCredentialInput
+  parseCredentialInput,
+  fetchGitHubUser,
+  readSecret,
+  MIN_PASSPHRASE
 };

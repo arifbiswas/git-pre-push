@@ -28,7 +28,7 @@ jobs:
         # Scoped package name: an unscoped "git-safty" does not exist on npm
         # and could be registered by anyone.
         run: |
-          npx --yes @arifbiswas/git-pre-push scan --no-clean
+          npx --yes gitsafty scan --no-clean
 `;
 
 /**

@@ -14,7 +14,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { colors } = require('./reporter');
 
-const PACKAGE = '@arifbiswas/git-pre-push';
+const { PACKAGE_NAME: PACKAGE } = require('./packageName');
 const isWin = process.platform === 'win32';
 
 function homeDir() {

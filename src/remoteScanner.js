@@ -64,7 +64,7 @@ async function fetchGitHubApi(endpoint, token = null) {
   const url = endpoint.startsWith('http') ? endpoint : `https://api.github.com${endpoint}`;
   const headers = {
     'Accept': 'application/vnd.github+json',
-    'User-Agent': 'git-pre-push-remote-scanner/1.0',
+    'User-Agent': 'gitsafty-remote-scanner/1.0',
     'X-GitHub-Api-Version': '2022-11-28',
     ...(token ? { 'Authorization': `Bearer ${token}` } : {})
   };

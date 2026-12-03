@@ -9,6 +9,10 @@ describe('Self-refresh after updates (npm may skip postinstall)', () => {
   it('only a real global install may take over hooks', () => {
     assert.ok(isPermanentGlobalInstall('/Users/a/.nvm/versions/node/v24/lib/node_modules/@arifbiswas/git-pre-push/bin/cli.js'));
     assert.ok(isPermanentGlobalInstall('/usr/local/lib/node_modules/@arifbiswas/git-pre-push/bin/cli.js'));
+    assert.ok(isPermanentGlobalInstall('/usr/local/lib/node_modules/gitsafty/bin/cli.js'), 'new package name');
+    assert.ok(isPermanentGlobalInstall('C:/Users/a/AppData/Roaming/npm/node_modules/gitsafty/bin/cli.js'));
+    assert.ok(!isPermanentGlobalInstall('/Users/a/.npm/_npx/abc/node_modules/gitsafty/bin/cli.js'));
+    assert.ok(!isPermanentGlobalInstall('/work/app/node_modules/gitsafty/bin/cli.js'));
     assert.ok(isPermanentGlobalInstall('C:/Users/a/AppData/Roaming/npm/node_modules/@arifbiswas/git-pre-push/bin/cli.js'));
     assert.ok(!isPermanentGlobalInstall('/Users/a/.npm/_npx/abc/node_modules/@arifbiswas/git-pre-push/bin/cli.js'));
     assert.ok(!isPermanentGlobalInstall('/work/app/node_modules/@arifbiswas/git-pre-push/bin/cli.js'));

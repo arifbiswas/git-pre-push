@@ -36,5 +36,6 @@ describe('Update installer: install kind detection', () => {
   it('recognises npx and project-dependency copies (never auto-installs those)', () => {
     assert.strictEqual(installKind('/home/u/.npm/_npx/abc/node_modules/@arifbiswas/git-pre-push/bin/cli.js'), 'npx');
     assert.strictEqual(installKind('/work/app/node_modules/@arifbiswas/git-pre-push/bin/cli.js'), 'local-dependency');
+    assert.strictEqual(installKind('/work/app/node_modules/gitsafty/bin/cli.js'), 'local-dependency');
   });
 });

@@ -6,7 +6,7 @@ const { colors } = require('./reporter');
 const CACHE_FILE = path.join(os.homedir(), '.gitsafty-update.json');
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // Check at most once an hour (menu/update always check)
 const SKIP_PROMPT_MS = 24 * 60 * 60 * 1000; // "No" silences the prompt for that version for a day
-const PACKAGE_NAME = '@arifbiswas/git-pre-push';
+const { PACKAGE_NAME, LEGACY_PACKAGE_NAME, CLI_IN_NODE_MODULES, isLegacyCopy } = require('./packageName');
 
 /**
  * Checks if latest semver string is strictly newer than current semver string
@@ -98,6 +98,12 @@ function askYesNo(question, defaultYes = true) {
 function installVersion(version) {
   const { spawnSync } = require('child_process');
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  // The old package (@arifbiswas/git-pre-push) owns the same commands: remove it first,
+  // or npm refuses to link `gitsafty` (EEXIST).
+  if (globalCliPath(LEGACY_PACKAGE_NAME)) {
+    console.log(`\n${colors.cyan}Removing the old package ${LEGACY_PACKAGE_NAME} (GitSafty is now "${PACKAGE_NAME}") ...${colors.reset}`);
+    spawnSync(npm, ['uninstall', '-g', LEGACY_PACKAGE_NAME, '--no-fund', '--no-audit'], { stdio: 'inherit', shell: process.platform === 'win32' });
+  }
   const spec = `${PACKAGE_NAME}@${version}`;
   console.log(`\n${colors.cyan}Installing ${spec} ...${colors.reset}\n`);
   const r = spawnSync(npm, ['install', '-g', spec, '--prefer-online', '--no-fund', '--no-audit'], {
@@ -174,7 +180,7 @@ async function fetchLatestFromNpm() {
 
     const res = await fetch(`https://registry.npmjs.org/${PACKAGE_NAME}/latest`, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'git-pre-push-update-check' }
+      headers: { 'User-Agent': 'gitsafty-update-check' }
     });
     clearTimeout(timeout);
 
@@ -256,12 +262,12 @@ async function checkUpdateManual(currentVersion) {
 }
 
 /** Path of the globally installed CLI (after `npm install -g`), or null. */
-function globalCliPath() {
+function globalCliPath(name = PACKAGE_NAME) {
   try {
     const { execFileSync } = require('child_process');
     const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     const root = execFileSync(npm, ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, shell: process.platform === 'win32' }).trim();
-    const cli = path.join(root, '@arifbiswas', 'git-pre-push', 'bin', 'cli.js');
+    const cli = path.join(root, ...name.split('/'), 'bin', 'cli.js');
     return fs.existsSync(cli) ? cli : null;
   } catch (_) {
     return null;
@@ -279,7 +285,7 @@ function globalCliPath() {
  * Offers to install GitSafty globally when this copy is not a global install:
  *   - npx: runs from a temporary cache, no `gitsafty` command, hooks point
  *     into that cache (which npm may delete)
- *   - project dependency (`npm i @arifbiswas/git-pre-push` without -g):
+ *   - project dependency (`npm i gitsafty` without -g):
  *     only this project has it, no `gitsafty` command, other repos unprotected
  * npm can't make a package install globally by itself, so GitSafty asks.
  * Yes runs `npm install -g` and then `init` with the global copy.
@@ -336,7 +342,7 @@ async function offerPermanentInstall(initArgs, opts = {}) {
  */
 function looksLikeProjectCopy() {
   const cli = path.resolve(__dirname, '..', 'bin', 'cli.js').replace(/\\/g, '/');
-  if (!/\/node_modules\/@arifbiswas\/git-pre-push\/bin\/cli\.js$/.test(cli) || /\/_npx\//.test(cli)) return false;
+  if (!CLI_IN_NODE_MODULES.test(cli) || /\/_npx\//.test(cli)) return false;
   try {
     return !require('./installer').isPermanentGlobalInstall(cli);
   } catch (_) {
@@ -344,8 +350,40 @@ function looksLikeProjectCopy() {
   }
 }
 
+/**
+ * Running from the old package name (@arifbiswas/git-pre-push)? Moves this PC
+ * to the new `gitsafty` package: removes the old one, installs the new one
+ * (its first run takes over the hooks) and re-runs the same command with it.
+ * @returns {Promise<boolean>} true when it moved (and the new copy already ran)
+ */
+async function migrateFromLegacy() {
+  if (!isLegacyCopy()) return false;
+  const kind = installKind();
+  console.log(`${colors.yellow}${colors.bold}⚠ GitSafty has a new npm name: ${PACKAGE_NAME}${colors.reset} ${colors.dim}(${LEGACY_PACKAGE_NAME} gets no more updates)${colors.reset}`);
+  if (kind !== 'global') {
+    const cmd = kind === 'local-dependency' ? `npm uninstall ${LEGACY_PACKAGE_NAME} && npm install -g ${PACKAGE_NAME}` : `npx ${PACKAGE_NAME}`;
+    console.log(`  ${colors.dim}Switch:${colors.reset} ${colors.cyan}${cmd}${colors.reset}\n`);
+    return false;
+  }
+  console.log(`  ${colors.dim}Switch:${colors.reset} ${colors.cyan}npm uninstall -g ${LEGACY_PACKAGE_NAME} && npm install -g ${PACKAGE_NAME}${colors.reset}`);
+  if (!isInteractive() || process.env.GITSAFTY_NO_UPDATE_PROMPT === '1') { console.log(''); return false; }
+  const yes = await askYesNo(`${colors.bold}${colors.cyan}? Switch to ${PACKAGE_NAME} now? Your protection stays on. (Y/n): ${colors.reset}`);
+  if (!yes) { console.log(''); return false; }
+  if (!installVersion('latest')) return false;
+  const cli = globalCliPath();
+  if (!cli) {
+    console.log(`${colors.yellow}Installed, but could not locate the new copy. Open a new terminal and run: gitsafty${colors.reset}\n`);
+    return true;
+  }
+  console.log(`\n${colors.green}${colors.bold}✔ Switched to ${PACKAGE_NAME}.${colors.reset}\n`);
+  const { spawnSync } = require('child_process');
+  const r = spawnSync(process.execPath, [cli, ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, GITSAFTY_JUST_UPDATED: '1' } });
+  process.exit(r.status == null ? 0 : r.status);
+}
+
 module.exports = {
   isNewerVersion,
+  migrateFromLegacy,
   offerPermanentInstall,
   looksLikeProjectCopy,
   globalCliPath,
